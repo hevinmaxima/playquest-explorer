@@ -1,0 +1,81 @@
+import type { QueryResult } from './query';
+import type { AppStatus, Settings } from './settings';
+import type { Game, GameDetail } from './types';
+
+/**
+ * The only way the UI gets data. It talks to our own API routes, which pick an adapter
+ * (see lib/adapters), so changing the data source never touches a component.
+ */
+export class ServiceError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`Request failed with status ${status}`);
+    this.status = status;
+  }
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, { signal, cache: 'no-store' });
+  if (!response.ok) throw new ServiceError(response.status);
+  return (await response.json()) as T;
+}
+
+async function post(path: string, body: unknown = {}, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw new ServiceError(response.status);
+  return response;
+}
+
+const details = new Map<string, GameDetail>();
+const game = (appId: string) => `/api/games/${encodeURIComponent(appId)}`;
+
+export const playStoreService = {
+  /** `query` is the page's own query string, see lib/url-state.ts. */
+  async query(query: string, saved: string[], offset: number, signal?: AbortSignal): Promise<QueryResult> {
+    return (await post('/api/query', { query, saved, offset }, signal)).json() as Promise<QueryResult>;
+  },
+
+  /** Adds matching games from the rest of the store. Resolves to how many were new. */
+  searchStore: (text: string, signal?: AbortSignal) =>
+    get<{ added: number }>(`/api/search?q=${encodeURIComponent(text)}`, signal).then((r) => r.added),
+
+  /** Resolves to null when the game does not exist. Reopening a game is instant. */
+  async getGame(appId: string, signal?: AbortSignal): Promise<GameDetail | null> {
+    const known = details.get(appId);
+    if (known) return known;
+    try {
+      const detail = await get<GameDetail>(game(appId), signal);
+      details.set(appId, detail);
+      return detail;
+    } catch (error) {
+      if (error instanceof ServiceError && error.status === 404) return null;
+      throw error;
+    }
+  },
+  getSimilar: (appId: string, signal?: AbortSignal) =>
+    get<{ games: Game[] }>(`${game(appId)}/similar`, signal).then((r) => r.games),
+
+  exportUrl: (query: string, saved: string[] | null) =>
+    `/api/export?${[query, saved && `ids=${saved.join(',')}`].filter(Boolean).join('&')}`,
+
+  getStatus: () => get<AppStatus>('/api/settings'),
+  saveSettings: async (change: Partial<Settings>) => (await post('/api/settings', change)).json() as Promise<AppStatus>,
+  /** Sends a list of apps to be imported. Rejects with a message meant for the user. */
+  async importList(file: File): Promise<AppStatus> {
+    const response = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+    if (!response.ok) {
+      const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(error ?? 'The file could not be imported.');
+    }
+    return get<AppStatus>('/api/settings');
+  },
+  shutDown: () => post('/api/shutdown'),
+
+  /** Drops remembered details, for example after switching country. */
+  forget: () => details.clear(),
+};

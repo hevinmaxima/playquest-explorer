@@ -1,0 +1,43 @@
+{
+  "name": "playquest-explorer",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "A custom Google Play Store game explorer with advanced multi-criteria filtering.",
+  "scripts": {
+    "open": "node scripts/launch.mjs",
+    "dev": "next dev -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "seed:refresh": "node scripts/refresh-seed.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/geist": "^5.3.1",
+    "clsx": "^2.1.1",
+    "google-play-scraper": "^10.1.4",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "xz-decompress": "^0.2.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

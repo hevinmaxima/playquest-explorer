@@ -40,6 +40,12 @@ function needsBuild() {
   return Math.max(...sources.map(newest)) > statSync(stamp).mtimeMs;
 }
 
+/** npm writes its own copy of the lock file last, so a missing or older one means an unfinished or outdated install. */
+function needsInstall() {
+  const stamp = path.join('node_modules', '.package-lock.json');
+  return !existsSync(nextBin) || !existsSync(stamp) || statSync('package-lock.json').mtimeMs > statSync(stamp).mtimeMs;
+}
+
 function step(message, command, args, options = {}) {
   console.log(`  ${message}`);
   const result = spawnSync(command, args, { encoding: 'utf8', ...options });
@@ -68,19 +74,22 @@ async function findPort() {
 
 async function main() {
   console.log('\n  PlayQuest Explorer\n');
-  if (!existsSync(nextBin))
-    step('First run: installing (about a minute)...', 'npm', ['install', '--no-audit', '--no-fund'], {
-      shell: process.platform === 'win32',
-    });
-
+  if (parseInt(process.versions.node) < 24)
+    throw new Error(`PlayQuest needs Node.js 24 or newer, and this is ${process.versions.node}. Get it from https://nodejs.org`);
+  const install = needsInstall();
+  const build = install || needsBuild();
   const { port, running } = await findPort();
-  const build = needsBuild();
   if (running && !build) return openBrowser(url(port));
   if (running) {
+    // Before installing: Windows cannot replace files that are in use.
     console.log('  The app has changed, restarting...');
     await fetch(`${url(port)}/api/shutdown`, { method: 'POST' });
     for (let i = 0; i < 40 && (await probe(port)) === 'ours'; i++) await sleep(250);
   }
+  if (install)
+    step('Installing (a few minutes the first time)...', 'npm', ['install', '--no-audit', '--no-fund'], {
+      shell: process.platform === 'win32',
+    });
   if (build) step('Preparing the app (only after changes)...', process.execPath, [nextBin, 'build']);
 
   console.log('  Starting...');

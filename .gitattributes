@@ -1,0 +1,4 @@
+# Same line endings on every computer, also in GitHub's ZIP download. Windows needs CRLF in .cmd files.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.gz binary

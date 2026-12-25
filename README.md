@@ -5,12 +5,16 @@ date, last update and more, open any game for details, and export the results as
 
 ## Start it
 
-**Windows:** double-click **PlayQuest.cmd**. Your browser opens with the app running. The first start
-takes a minute or so while it sets itself up; after that it is almost instant.
+1. Get the code: on GitHub choose **Code → Download ZIP** and extract all of it, or `git clone` it.
+2. **Windows:** double-click **PlayQuest.cmd**. **Mac and Linux:** install [Node.js](https://nodejs.org) 24 or
+   newer, then run `npm run open`.
 
-**Mac and Linux:** run `npm run open`.
+Your browser opens with the app running. The first start needs internet and takes a few minutes while it sets itself
+up; after that it is almost instant. On Windows it also downloads Node.js into this folder (`.node`) if the computer
+does not have version 24 or newer. If Windows warns about a file from the internet, choose **More info → Run anyway**.
 
-You need [Node.js](https://nodejs.org) 24 or newer. Everything else is done from the page.
+Everything else is done from the page. The games you collect are kept in `.playquest`, which is not part of the
+repository: to take them to another computer, shut PlayQuest down in Settings and copy that folder too.
 
 ## Getting complete data
 

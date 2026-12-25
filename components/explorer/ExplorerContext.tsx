@@ -7,7 +7,9 @@ import type { QuerySummary } from '@/lib/query';
 import type { AppStatus, Settings } from '@/lib/settings';
 import type { Game } from '@/lib/types';
 import { parseState, serializeState, type ExplorerState, type ViewMode } from '@/lib/url-state';
-import { navigate, useUrlPath, useUrlQuery } from './location';
+import type { Crumb } from '@/lib/trail';
+import { navigate, openAppIdIn, useUrlPath, useUrlQuery } from './location';
+import { extendTrail, leaveTrail } from './useTrail';
 import { useAppStatus } from './useAppStatus';
 import { useGames } from './useGames';
 import { useSaved } from './useSaved';
@@ -56,11 +58,19 @@ function replaceState(patch: Partial<ExplorerState>) {
 
 const actions = {
   setFilters: (patch: Partial<Filters>) => replaceState({ filters: { ...readUrl().filters, ...patch } }),
+  /** Changes filters and order in one step. */
+  setState: replaceState,
   resetFilters: () => replaceState({ filters: DEFAULT_FILTERS }),
   setSort: (sort: SortId) => replaceState({ sort }),
   setView: (view: ViewMode) => replaceState({ view }),
-  openGame: (appId: string) =>
-    navigate('push', withQuery(`/game/${appId}`, serializeState(readUrl()))),
+  /** `from` is the game being looked at, when one leads to another. */
+  openGame: (appId: string, from?: Crumb) => {
+    if (from) extendTrail(from, appId);
+    else leaveTrail();
+    navigate('push', withQuery(`/game/${appId}`, serializeState(readUrl())));
+  },
+  /** Every step of the trail is a history entry, so this is the same as the browser's Back button. */
+  previousGame: () => window.history.back(),
   // Replaces rather than pushes, so Back does not reopen what was just closed.
   closeGame: () => navigate('replace', withQuery('/', serializeState(readUrl()))),
   showDeveloper: (developer: string) => {
@@ -94,14 +104,7 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     if (settings.country !== before) reload();
   };
 
-  const openAppId = useMemo(() => {
-    const id = pathname.match(/^\/game\/([^/]+)$/)?.[1];
-    try {
-      return id ? decodeURIComponent(id) : null;
-    } catch {
-      return id ?? null;
-    }
-  }, [pathname]);
+  const openAppId = openAppIdIn(pathname);
 
   const value: ExplorerValue = {
     ...state,

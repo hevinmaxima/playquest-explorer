@@ -49,7 +49,7 @@ export function queryGames(
   source: Pick<QuerySummary, 'complete' | 'searchesStore'>,
 ): QueryResult {
   const matches = filterGames(games, filters, context);
-  const items = sortGames(matches, sort, filters.q).slice(offset, offset + PAGE_SIZE);
+  const items = sortGames(matches, sort, filters.q, context.asOf).slice(offset, offset + PAGE_SIZE);
   if (offset > 0) return { items, summary: null };
   const paid = games.filter((g) => g.price > 0);
   const prices = priceScaleOf(

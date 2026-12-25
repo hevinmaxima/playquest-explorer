@@ -1,15 +1,20 @@
+import { demoHistory } from '../demo';
+import { joinGrowth } from '../growth';
 import { toSummary } from '../normalize';
 import { getLibrary } from '../server/library';
 import { getSettings, isEditable } from '../server/settings';
-import { readBundled, shared } from '../server/store';
-import { similarGames } from '../similar';
-import type { GameDetail } from '../types';
+import { bundledDetail } from '../server/store';
+import { relatedGames } from '../similar';
+import type { Game, GameDetail } from '../types';
 import { fetchGames, readGoogle, searchGoogle } from './google';
+import { inspectGame } from './inspect';
 import type { GameDataAdapter } from './types';
 
-const bundled = shared('bundled-details', () => ({ value: null as Promise<unknown> | null }));
-const bundledDetails = () =>
-  (bundled.value ??= readBundled('details.json').catch(() => ({}))) as Promise<Record<string, GameDetail>>;
+/** Only the bundled games have growth here, and it is simulated. */
+const withGrowth = (detail: GameDetail, known: Game | null): GameDetail =>
+  known?.growthSource === 'demo'
+    ? { ...joinGrowth(detail, known), installHistory: demoHistory(known, known.growthAsOf!) }
+    : detail;
 
 /**
  * The default: a library on this computer. It starts with the bundled games, works offline, and
@@ -47,18 +52,37 @@ export const libraryAdapter: GameDataAdapter = {
     try {
       const detail = await readGoogle((await getSettings()).country, appId);
       if (detail && isEditable()) library.addGames([toSummary(detail)]);
-      return detail;
+      return detail && withGrowth(detail, library.getGame(appId));
     } catch (error) {
       // Offline: the hand-picked games ship with full details.
-      const details = await bundledDetails();
-      if (known && Object.hasOwn(details, appId)) return { ...details[appId]!, ...known };
+      const bundled = known && (await bundledDetail(appId));
+      if (bundled) return withGrowth({ ...bundled, ...known }, known);
       throw error;
     }
   },
 
-  async getSimilar(appId) {
+  async getRelated(appId) {
     const library = await getLibrary();
     const game = library.getGame(appId);
-    return game ? similarGames(game, library.popularIn(game.genre)) : [];
+    if (!game) return { gameplay: [], ecosystem: [], fairer: [], studio: [] };
+    return relatedGames(game, library.popularIn(game.genre), library.byDeveloper(game.developer));
+  },
+
+  async inspect(appId) {
+    const library = await getLibrary();
+    const game = library.getGame(appId);
+    if (!game && !isEditable()) return null;
+    return inspectGame((await getSettings()).country, appId, {
+      game,
+      detail: () => bundledDetail(appId),
+      find: (id) => library.getGame(id),
+    });
+  },
+
+  async status() {
+    const [library, { country }] = await Promise.all([getLibrary(), getSettings()]);
+    // Nothing was added to the bundled games yet.
+    const untouched = !library.getMeta('collector') && library.listedGames() === 0;
+    return { kind: untouched ? 'seed' : 'library', updatedAt: library.asOf(), games: library.size(), country };
   },
 };

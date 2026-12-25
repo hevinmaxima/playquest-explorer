@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "catalog:update": "node scripts/update-catalog.mjs",
     "seed:refresh": "node scripts/refresh-seed.ts"
   },
   "dependencies": {

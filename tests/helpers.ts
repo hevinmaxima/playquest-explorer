@@ -1,10 +1,11 @@
 import type { FilterContext } from '@/lib/filters';
+import { completeGame } from '@/lib/growth';
 import type { Game } from '@/lib/types';
 
 export const ctx: FilterContext = { asOf: '2026-12-25T00:00:00Z', saved: new Set() };
 
 let n = 0;
-export const game = (over: Partial<Game> = {}): Game => ({
+const FACTS = () => ({
   appId: `com.test.g${n++}`,
   title: 'Test Game',
   summary: '',
@@ -31,5 +32,10 @@ export const game = (over: Partial<Game> = {}): Game => ({
   sizeMb: 100,
   contentRating: 'Everyone',
   listedOn: null,
+});
+
+/** Anything worked out from the facts follows the overrides, unless it is overridden itself. */
+export const game = (over: Partial<Game> = {}): Game => ({
+  ...completeGame({ ...FACTS(), ...over } as Game, null, ctx.asOf),
   ...over,
 });

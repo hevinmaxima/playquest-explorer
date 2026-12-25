@@ -43,3 +43,12 @@ it('drops the oldest entry when full', async () => {
   await get('a');
   expect(load).toHaveBeenCalledTimes(3);
 });
+
+it('does not keep results that are not worth keeping', async () => {
+  let n = 0;
+  const get = cached(1000, 5, async () => ++n, (v) => v > 1);
+  expect(await get('a')).toBe(1);
+  await Promise.resolve();
+  expect(await get('a')).toBe(2);
+  expect(await get('a')).toBe(2);
+});

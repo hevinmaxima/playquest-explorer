@@ -29,12 +29,16 @@ export function Metrics({ game }: { game: Game }) {
   const badges = BADGES.filter((b) => game[b.key]);
   return (
     <>
-      <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-line sm:grid-cols-4">
+      <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-line sm:grid-cols-3">
         <Metric label="Star rating" tip="rating">{game.rating === null ? 'New' : `${game.rating.toFixed(1)} ★`}</Metric>
         <Metric label="Total ratings" tip="ratingCount">{formatNumber(game.ratingCount)}</Metric>
-        <Metric label="Downloads" tip="installs">{formatInstalls(game.installs)}</Metric>
+        <Metric label="Download tier" tip="installs">{formatInstalls(game.installs)}</Metric>
+        <Metric label="Exact tracked installs" tip="exactInstalls">
+          {game.realInstalls === null ? 'Not read yet' : formatNumber(game.realInstalls)}
+          {game.demoInstalls && <span className="ml-2 font-sans text-xs font-normal text-muted">demo</span>}
+        </Metric>
         <Metric label="App size" tip="size">{formatSize(game.sizeMb)}</Metric>
-        <div className="col-span-full bg-surface p-4">
+        <div className="bg-surface p-4">
           <dt className="flex items-center gap-1.5 text-[13px] text-muted">
             Monetization
             <InfoTip tip="iap" label="Monetization" />

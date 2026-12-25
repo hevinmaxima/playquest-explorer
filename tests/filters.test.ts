@@ -103,6 +103,34 @@ describe('individual filters', () => {
   });
 });
 
+describe('growth and monetization filters', () => {
+  it('includes the lower limit', () => {
+    expect(test({ installsGained7d: 50_000 }, { gain: '50k' })).toBe(true);
+    expect(test({ installsGained7d: 49_999 }, { gain: '50k' })).toBe(false);
+    expect(test({ growthRate7d: 100 }, { surge: '100' })).toBe(true);
+    expect(test({ growthRate7d: 99.9 }, { surge: '100' })).toBe(false);
+  });
+  it('finds viral releases by date and speed', () => {
+    expect(test({ released: '2026-12-01', launchVelocity: 5000 }, { viral: true })).toBe(true);
+    expect(test({ released: '2026-12-01', launchVelocity: 4999 }, { viral: true })).toBe(false);
+    expect(test({ released: '2026-10-01', launchVelocity: 1e6 }, { viral: true })).toBe(false);
+    expect(test({ released: '2026-12-01', launchVelocity: null }, { viral: true })).toBe(false);
+    expect(test({ released: '2026-12-01', launchVelocity: 5000 }, { breakout: true })).toBe(true);
+  });
+  it('combines tiers with OR', () => {
+    const tiers = ['Completely Free', 'Ad-Supported Free'] as const;
+    expect(test({}, { tiers: [...tiers] })).toBe(true);
+    expect(test({ hasAds: true }, { tiers: [...tiers] })).toBe(true);
+    expect(test({ hasAds: true, hasIap: true }, { tiers: [...tiers] })).toBe(false);
+  });
+  it('sorts growth, climbers and tiers, with unknown values last', () => {
+    const titles = (list: Game[], sort: Parameters<typeof sortGames>[1]) => sortGames(list, sort, '', ctx.asOf).map((g) => g.title);
+    expect(titles([game({ title: 'a' }), game({ title: 'b', rankChange7d: -5 }), game({ title: 'c', rankChange7d: 9 })], 'climbers')).toEqual(['c', 'b', 'a']);
+    expect(titles([game({ title: 'old', launchVelocity: 1e6 }), game({ title: 'new', launchVelocity: 6000, released: '2026-12-20' })], 'viral')).toEqual(['new', 'old']);
+    expect(titles([game({ title: 'heavy', hasIap: true, iapRange: '$99.99' }), game({ title: 'free' })], 'tier')).toEqual(['free', 'heavy']);
+  });
+});
+
 describe('sorting', () => {
   const titles = (games: Game[]) => games.map((g) => g.title);
 
@@ -145,6 +173,7 @@ describe('chips, counts and suggestions', () => {
       installsMin: 1e4, installsMax: 1e6, priceType: 'paid', maxPrice: 5, noAds: true, noIap: true, playPass: true,
       offline: true, multiplayer: true, controller: true, editorsChoice: true, savedOnly: true, released: '1y',
       updated: '30d', sizes: ['s', 'xl'], maxSize: 150, contentRatings: ['Everyone', 'Teen'],
+      viral: true, breakout: true, gain: '50k', surge: '25', tiers: ['Completely Free', 'Hybrid (Ads + IAP)'],
     };
     for (let i = 0; i < 50 && activeChips(f).length; i++) f = { ...f, ...activeChips(f)[0]!.clear };
     expect(f).toEqual(DEFAULT_FILTERS);

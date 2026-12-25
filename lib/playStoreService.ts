@@ -1,6 +1,6 @@
 import type { QueryResult } from './query';
 import type { AppStatus, Settings } from './settings';
-import type { Game, GameDetail } from './types';
+import type { DeepBehavior, GameDetail, RelatedGames } from './types';
 
 /**
  * The only way the UI gets data. It talks to our own API routes, which pick an adapter
@@ -32,6 +32,7 @@ async function post(path: string, body: unknown = {}, signal?: AbortSignal): Pro
 }
 
 const details = new Map<string, GameDetail>();
+const inspections = new Map<string, DeepBehavior>();
 const game = (appId: string) => `/api/games/${encodeURIComponent(appId)}`;
 
 export const playStoreService = {
@@ -57,8 +58,26 @@ export const playStoreService = {
       throw error;
     }
   },
-  getSimilar: (appId: string, signal?: AbortSignal) =>
-    get<{ games: Game[] }>(`${game(appId)}/similar`, signal).then((r) => r.games),
+  /** Suggestions from the catalog: same gameplay, same ecosystem, fairer alternatives, same studio. */
+  getRelated: (appId: string, signal?: AbortSignal) => get<RelatedGames>(`${game(appId)}/similar`, signal),
+
+  /**
+   * The on-demand inspector: recent reviews, permissions and store recommendations. Only call it for
+   * a game that was opened. Resolves to null when there is no such game.
+   */
+  async inspect(appId: string, signal?: AbortSignal): Promise<DeepBehavior | null> {
+    const known = inspections.get(appId);
+    if (known) return known;
+    try {
+      const found = await get<DeepBehavior>(`/api/game/${encodeURIComponent(appId)}`, signal);
+      // Anything incomplete is worth asking for again the next time.
+      if (found.source === 'live' && !found.partial) inspections.set(appId, found);
+      return found;
+    } catch (error) {
+      if (error instanceof ServiceError && error.status === 404) return null;
+      throw error;
+    }
+  },
 
   exportUrl: (query: string, saved: string[] | null) =>
     `/api/export?${[query, saved && `ids=${saved.join(',')}`].filter(Boolean).join('&')}`,
@@ -77,5 +96,8 @@ export const playStoreService = {
   shutDown: () => post('/api/shutdown'),
 
   /** Drops remembered details, for example after switching country. */
-  forget: () => details.clear(),
+  forget: () => {
+    details.clear();
+    inspections.clear();
+  },
 };

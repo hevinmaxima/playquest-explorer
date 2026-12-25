@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { needsCheckedGames } from '@/lib/filters';
+import { GROWTH_SORTS, needsCheckedGames, needsGrowth } from '@/lib/filters';
 import { formatDate, formatNumber } from '@/lib/format';
 import { CollectorBar } from '../collector/CollectorBar';
 import { useExplorer } from '../explorer/ExplorerContext';
@@ -68,6 +68,29 @@ function Body() {
   );
 }
 
+/** Nobody should take a simulated ranking of real games for a real one. */
+function GrowthNotice() {
+  const { filters, sort, items } = useExplorer();
+  if (!needsGrowth(filters) && !filters.viral && !GROWTH_SORTS.includes(sort)) return null;
+  const demo = items.some((g) => g.growthSource === 'demo');
+  if (!demo && items.some((g) => g.growthWindowDays > 0)) return null;
+  return (
+    <p className="mb-4 rounded-xl border bg-surface px-4 py-3 text-sm">
+      {demo ? (
+        <>
+          <strong className="font-semibold">Demo figures.</strong> The 7-day growth marked “demo” is simulated, so you can try
+          these features. Set up the free daily snapshots described in the README to measure the real thing.
+        </>
+      ) : (
+        <>
+          <strong className="font-semibold">No growth history yet.</strong> Weekly growth needs at least two daily snapshots.
+          Downloads per day since release already work.
+        </>
+      )}
+    </p>
+  );
+}
+
 export function Results(props: ToolbarProps) {
   const { summary, filters, app } = useExplorer();
   const unread = app?.listedSize ?? 0;
@@ -83,6 +106,7 @@ export function Results(props: ToolbarProps) {
           {formatNumber(unread)} get their rating, features and age rating once collecting reaches them.
         </p>
       )}
+      <GrowthNotice />
       <Body />
       {summary && (
         <p className="mt-10 text-center text-xs text-muted">

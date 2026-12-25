@@ -6,13 +6,14 @@ import { toGame } from '../normalize';
 import { mapPool } from '../pool';
 import { queryGames } from '../query';
 import { shared } from '../server/store';
-import { similarGames } from '../similar';
+import { relatedGames } from '../similar';
 import type { Game } from '../types';
 import { localeOf, readGoogle, searchGoogle } from './google';
+import { inspectGame } from './inspect';
 import type { GameDataAdapter } from './types';
 
 /**
- * DATA_MODE=live: no database, just the current top charts read straight from Google Play and kept
+ * DATA_MODE=charts: no database, just the current top charts read straight from Google Play and kept
  * in memory. Useful for development and as an example of a second adapter.
  */
 const country = process.env.PLAY_COUNTRY || 'us';
@@ -27,7 +28,7 @@ interface Load {
   /** Settles once there is something to show, or rejects when nothing could be read. */
   ready: Promise<void>;
 }
-const state = shared('live', () => ({ load: null as Load | null }));
+const state = shared('charts', () => ({ load: null as Load | null }));
 
 function startLoad(): Load {
   const first = Promise.withResolvers<void>();
@@ -69,8 +70,8 @@ const contextOf = (load: Load, saved: string[]) => ({
   saved: new Set(saved),
 });
 
-export const liveAdapter: GameDataAdapter = {
-  mode: 'live',
+export const chartsAdapter: GameDataAdapter = {
+  mode: 'charts',
   async query(explorer, saved, offset) {
     const load = await current();
     return queryGames([...load.games.values()], explorer, contextOf(load, saved), offset, {
@@ -80,7 +81,8 @@ export const liveAdapter: GameDataAdapter = {
   },
   async all({ filters, sort }, saved) {
     const load = await current();
-    return sortGames(filterGames([...load.games.values()], filters, contextOf(load, saved)), sort, filters.q);
+    const context = contextOf(load, saved);
+    return sortGames(filterGames([...load.games.values()], filters, context), sort, filters.q, context.asOf);
   },
   async search(query) {
     const { games } = await current();
@@ -89,9 +91,19 @@ export const liveAdapter: GameDataAdapter = {
     return games.size - before;
   },
   getGame: (appId) => readGoogle(country, appId),
-  async getSimilar(appId) {
+  async getRelated(appId) {
     const { games } = await current();
     const game = games.get(appId) ?? (await readGoogle(country, appId));
-    return game ? similarGames(game, [...games.values()]) : [];
+    if (!game) return { gameplay: [], ecosystem: [], fairer: [], studio: [] };
+    const all = [...games.values()];
+    return relatedGames(game, all.filter((g) => g.genre === game.genre), all.filter((g) => g.developer === game.developer));
+  },
+  async inspect(appId) {
+    const { games } = await current();
+    return inspectGame(country, appId, { game: games.get(appId) ?? null, detail: async () => null, find: (id) => games.get(id) ?? null });
+  },
+  async status() {
+    const load = await current();
+    return { kind: 'charts', updatedAt: new Date(load.startedAt).toISOString(), games: load.games.size, country };
   },
 };

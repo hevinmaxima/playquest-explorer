@@ -1,9 +1,17 @@
-import { DAY, RATING_TIERS, RELEASED, SIZE_TIERS, tokenize, UPDATED, type Filters, type SortId } from '../filters.ts';
+import {
+  DAY, GAINS, minimumOf, RATING_TIERS, RELEASED, SIZE_TIERS, SURGES, tokenize, UPDATED, type Filters, type SortId,
+} from '../filters.ts';
+import { VIRAL_VELOCITY } from '../growth.ts';
+import { MONETIZATION_TIERS } from '../types.ts';
 
 export interface Sql {
   text: string;
   params: (string | number)[];
 }
+
+/** The first day that still counts as a new release. The same rule as isViralRelease(). */
+const viral = (asOf: string) =>
+  `(released >= ${Math.ceil((Date.parse(asOf) - 30 * DAY) / DAY)} AND launchVelocity >= ${VIRAL_VELOCITY})`;
 
 /** The same rules as `matches()` in lib/filters.ts, as SQL. A test keeps the two in step. */
 export function whereOf(f: Filters, asOf: string, saved: readonly string[]): Sql {
@@ -43,6 +51,14 @@ export function whereOf(f: Filters, asOf: string, saved: readonly string[]): Sql
     if (f[key]) parts.push(`${key} = 1`);
   if (f.savedOnly) add('appId IN (SELECT value FROM json_each(?))', JSON.stringify(saved));
 
+  if (f.tiers.length) parts.push(`tier IN (${f.tiers.map((t) => MONETIZATION_TIERS.indexOf(t)).join(',')})`);
+  const gain = minimumOf(GAINS, f.gain);
+  if (gain !== null) add('installsGained7d >= ?', gain);
+  const surge = minimumOf(SURGES, f.surge);
+  if (surge !== null) add('growthRate7d >= ?', surge);
+  if (f.viral) parts.push(viral(asOf));
+  if (f.breakout) parts.push(`((growthRate7d >= 25 AND installsGained7d >= 25000) OR ${viral(asOf)})`);
+
   const now = Date.parse(asOf);
   const released = RELEASED.find((r) => r.id === f.released);
   if (released && 'days' in released) {
@@ -60,7 +76,7 @@ export function whereOf(f: Filters, asOf: string, saved: readonly string[]): Sql
 }
 
 /** The same order as `sortGames()`. */
-export function orderOf(sort: SortId, q: string): Sql {
+export function orderOf(sort: SortId, q: string, asOf: string): Sql {
   const query = tokenize(q).join(' ');
   if (sort === 'relevance' && query)
     return {
@@ -77,6 +93,11 @@ export function orderOf(sort: SortId, q: string): Sql {
     newest: 'released DESC NULLS LAST',
     updated: 'updated DESC NULLS LAST',
     price: 'price ASC',
+    growing: 'installsGained7d DESC',
+    surge: 'growthRate7d DESC',
+    viral: `${viral(asOf)} IS TRUE DESC, launchVelocity DESC NULLS LAST`,
+    climbers: 'rankChange7d DESC NULLS LAST',
+    tier: 'tier ASC',
   };
   return { text: `${text[sort]}, ratingCount DESC, appId`, params: [] };
 }

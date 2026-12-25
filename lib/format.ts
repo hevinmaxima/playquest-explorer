@@ -7,6 +7,17 @@ export const formatCompact = (n: number) => compact.format(n);
 export const formatNumber = (n: number) => full.format(n);
 /** Two significant digits, for estimates that are not more precise than that. */
 export const formatRough = (n: number) => full.format(Number(n.toPrecision(2)));
+/** "+84K", "−12", "0" */
+export const formatChange = (n: number) => (n > 0 ? `+${compact.format(n)}` : n < 0 ? `−${compact.format(-n)}` : '0');
+export const formatPercent = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${full.format(Number(Math.abs(n).toFixed(Math.abs(n) >= 100 ? 0 : 1)))}%`;
+
+/** "4 hours ago" */
+export function formatAgo(iso: string, now: number) {
+  const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  const [count, unit] = minutes < 1 ? [0, 'minute'] : minutes < 60 ? [minutes, 'minute'] : minutes < 1440 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
+  return count === 0 ? 'just now' : `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
 export const formatInstalls = (n: number) => (n > 0 ? `${compact.format(n)}+` : 'Not listed');
 export const formatRating = (r: number | null) => (r === null ? 'New' : r.toFixed(1));
 

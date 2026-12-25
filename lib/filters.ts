@@ -1,5 +1,7 @@
 import { formatInstalls, formatPrice, genreLabel, isOnSale } from './format.ts';
-import { GENRES, type ContentRating, type Game, type Genre } from './types.ts';
+import { isBreakout, isViralRelease } from './growth.ts';
+import { TIER_INFO } from './monetization.ts';
+import { GENRES, MONETIZATION_TIERS, type ContentRating, type Game, type Genre, type MonetizationTier } from './types.ts';
 
 /* ---------- Options ---------- */
 
@@ -72,6 +74,31 @@ export const UPDATED = [
 ] as const;
 export type Updated = (typeof UPDATED)[number]['id'];
 
+/** New downloads in the past 7 days. */
+export const GAINS = [
+  { id: 'any', label: 'Any' },
+  { id: '10k', label: '10K+ / wk', min: 1e4 },
+  { id: '50k', label: '50K+ / wk', min: 5e4 },
+  { id: '100k', label: '100K+ / wk', min: 1e5 },
+  { id: '500k', label: '500K+ / wk', min: 5e5 },
+  { id: '1m', label: '1M+ / wk', min: 1e6 },
+] as const;
+export type Gain = (typeof GAINS)[number]['id'];
+
+/** Growth over the past 7 days, in percent. */
+export const SURGES = [
+  { id: 'any', label: 'Any' },
+  { id: '10', label: '+10%', min: 10 },
+  { id: '25', label: '+25%', min: 25 },
+  { id: '50', label: '+50%', min: 50 },
+  { id: '100', label: '+100% (2x Breakout)', min: 100 },
+] as const;
+export type Surge = (typeof SURGES)[number]['id'];
+
+/** The lower limit behind an option, or null for "Any". */
+export const minimumOf = (options: readonly { id: string; min?: number }[], id: string) =>
+  options.find((o) => o.id === id)?.min ?? null;
+
 export const TOGGLES = {
   noAds: 'No Ads',
   noIap: 'No In-App Purchases',
@@ -80,6 +107,8 @@ export const TOGGLES = {
   multiplayer: 'Multiplayer / Co-op',
   controller: 'Controller Support',
   editorsChoice: "Editor's Choice",
+  viral: 'Viral New Releases',
+  breakout: 'Breakout Hits',
   savedOnly: 'Saved games only',
 } as const;
 export type ToggleKey = keyof typeof TOGGLES;
@@ -104,6 +133,9 @@ export interface Filters extends Record<ToggleKey, boolean> {
   /** Exclusive cap in MB. */
   maxSize: number | null;
   contentRatings: Exclude<ContentRating, 'Unrated'>[];
+  gain: Gain;
+  surge: Surge;
+  tiers: MonetizationTier[];
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -124,12 +156,17 @@ export const DEFAULT_FILTERS: Filters = {
   multiplayer: false,
   controller: false,
   editorsChoice: false,
+  viral: false,
+  breakout: false,
   savedOnly: false,
   released: 'any',
   updated: 'any',
   sizes: [],
   maxSize: null,
   contentRatings: [],
+  gain: 'any',
+  surge: 'any',
+  tiers: [],
 };
 
 /** Facts about the environment, as opposed to choices made by the user. */
@@ -204,6 +241,12 @@ export function matches(g: Game, f: Filters, ctx: FilterContext): boolean {
   if (f.editorsChoice && !g.editorsChoice) return false;
   if (f.savedOnly && !ctx.saved.has(g.appId)) return false;
 
+  if (f.tiers.length && !f.tiers.includes(g.monetizationTier)) return false;
+  if (g.installsGained7d < (minimumOf(GAINS, f.gain) ?? -Infinity)) return false;
+  if (g.growthRate7d < (minimumOf(SURGES, f.surge) ?? -Infinity)) return false;
+  if (f.viral && !isViralRelease(g, ctx.asOf)) return false;
+  if (f.breakout && !isBreakout(g, ctx.asOf)) return false;
+
   if (!matchesRelease(g, f.released, ctx.asOf)) return false;
   if (!matchesUpdate(g, f.updated, ctx.asOf)) return false;
 
@@ -239,6 +282,11 @@ export const SORTS = [
   { id: 'newest', label: 'Newest Releases' },
   { id: 'updated', label: 'Recently Updated' },
   { id: 'price', label: 'Lowest Price' },
+  { id: 'growing', label: 'Fastest Growing (7-Day Downloads)' },
+  { id: 'surge', label: 'Highest Growth %' },
+  { id: 'viral', label: 'Viral New Releases' },
+  { id: 'climbers', label: 'Biggest Chart Climbers' },
+  { id: 'tier', label: 'Monetization (Lightest First)' },
 ] as const;
 export type SortId = (typeof SORTS)[number]['id'];
 
@@ -266,7 +314,10 @@ function relevance(g: Game, q: string) {
   return match + popularity;
 }
 
-export function sortGames(games: Game[], sort: SortId, q = ''): Game[] {
+/** Sorts that compare growth, which most games have no history for. */
+export const GROWTH_SORTS: readonly SortId[] = ['growing', 'surge', 'viral', 'climbers'];
+
+export function sortGames(games: Game[], sort: SortId, q = '', asOf = new Date().toISOString()): Game[] {
   const score: Record<SortId, (g: Game) => number> = {
     relevance: (g) => relevance(g, q),
     rating: weightedRating,
@@ -276,6 +327,11 @@ export function sortGames(games: Game[], sort: SortId, q = ''): Game[] {
     newest: (g) => (g.released ? Date.parse(g.released) : -Infinity),
     updated: (g) => (g.updated ? Date.parse(g.updated) : -Infinity),
     price: (g) => -g.price,
+    growing: (g) => g.installsGained7d,
+    surge: (g) => g.growthRate7d,
+    viral: (g) => (isViralRelease(g, asOf) ? 1e12 : 0) + (g.launchVelocity ?? -1),
+    climbers: (g) => g.rankChange7d ?? -Infinity,
+    tier: (g) => -MONETIZATION_TIERS.indexOf(g.monetizationTier),
   };
   return games
     .map((game) => ({ game, score: score[sort](game) }))
@@ -330,6 +386,9 @@ export function activeChips(f: Filters, currency = 'USD'): FilterChip[] {
       maxPrice: null,
     });
   }
+  for (const t of f.tiers) add(`money-${t}`, TIER_INFO[t].short, { tiers: without(f.tiers, t) });
+  if (f.gain !== 'any') add('gain', `Gained ${GAINS.find((x) => x.id === f.gain)!.label}`, { gain: 'any' });
+  if (f.surge !== 'any') add('surge', `Grew ${SURGES.find((x) => x.id === f.surge)!.label}`, { surge: 'any' });
   for (const key of Object.keys(TOGGLES) as ToggleKey[]) if (f[key]) add(key, TOGGLES[key], { [key]: false });
   if (f.released !== 'any')
     add('released', `Released: ${RELEASED.find((r) => r.id === f.released)!.label}`, { released: 'any' });
@@ -347,6 +406,9 @@ export function activeChips(f: Filters, currency = 'USD'): FilterChip[] {
 export const needsCheckedGames = (f: Filters) =>
   f.ratingMin > 1 || f.ratingMax < 5 || f.priceType === 'sale' || f.contentRatings.length > 0 ||
   f.playPass || f.offline || f.multiplayer || f.controller || f.editorsChoice;
+
+/** Whether these filters compare growth, which needs a history. */
+export const needsGrowth = (f: Filters) => f.gain !== 'any' || f.surge !== 'any' || f.breakout;
 
 /* ---------- Zero-result help ---------- */
 

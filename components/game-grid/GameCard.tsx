@@ -4,7 +4,7 @@ import { Award, Download } from 'lucide-react';
 import { formatInstalls, formatMonth, genreShort } from '@/lib/format';
 import type { Game } from '@/lib/types';
 import { GameIcon } from '../ui/GameIcon';
-import { GameLink, PriceText, RatingText, SaveButton, Traits } from './parts';
+import { GameLink, PriceText, RatingText, SaveButton, Traits, VelocityPill } from './parts';
 
 export function GameCard({ game }: { game: Game }) {
   return (
@@ -24,6 +24,7 @@ export function GameCard({ game }: { game: Game }) {
       </div>
       <div className="mt-3 mb-3 flex flex-wrap items-center gap-1.5 text-xs font-medium">
         <span className="rounded-md bg-raised px-2 py-1">{genreShort(game.genre)}</span>
+        <VelocityPill game={game} />
         {game.listedOn && (
           <span title="This game’s own page has not been read yet" className="rounded-md px-1 py-1 text-muted">
             Data from {formatMonth(game.listedOn)}

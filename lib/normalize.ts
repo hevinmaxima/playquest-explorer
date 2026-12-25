@@ -1,4 +1,6 @@
 import { CURATION } from '../data/curation.ts';
+import { signalsIn } from './behavior.ts';
+import { completeGame } from './growth.ts';
 import {
   GENRES,
   type ContentRating,
@@ -7,7 +9,9 @@ import {
   type GameDetail,
   type Genre,
   type RatingHistogram,
+  type RelatedGame,
   type Review,
+  type SafetyItem,
 } from './types.ts';
 
 /** The subset of google-play-scraper's `app()` result we rely on. */
@@ -17,6 +21,7 @@ export interface RawApp {
   summary?: string;
   description?: string;
   developer: string;
+  developerId?: string;
   developerWebsite?: string;
   privacyPolicy?: string;
   icon: string;
@@ -30,6 +35,8 @@ export interface RawApp {
   ratings?: number;
   histogram?: Record<string, number>;
   minInstalls?: number;
+  /** Despite its name, this is the exact counter. */
+  maxInstalls?: number;
   price?: number;
   originalPrice?: number;
   currency?: string;
@@ -53,11 +60,26 @@ export interface RawReview {
   score: number;
   text?: string | null;
   thumbsUp?: number;
+  replyText?: string | null;
+  replyDate?: string | null;
 }
 
+/** One entry of a store list, such as "similar games". */
+export interface RawListed {
+  appId: string;
+  title: string;
+  icon: string;
+  developer?: string;
+  score?: number;
+  price?: number;
+  currency?: string;
+}
+
+type RawSafetyItem = { type: string; data?: string; purpose?: string; optional?: boolean };
+
 export interface RawDataSafety {
-  collectedData?: { type: string }[];
-  sharedData?: { type: string }[];
+  collectedData?: RawSafetyItem[];
+  sharedData?: RawSafetyItem[];
   securityPractices?: { practice: string }[];
 }
 
@@ -122,7 +144,7 @@ function inferFeatures(raw: RawApp, tags: string[]) {
 }
 
 /** Returns null for anything that is not a game in one of the supported genres. */
-export function toGame(raw: RawApp): Game | null {
+export function toGame(raw: RawApp, readAt = new Date().toISOString()): Game | null {
   const genre = toGenre(raw.genreId);
   if (!genre) return null;
   const tags = [...new Set((raw.categories ?? []).map((c) => c.name).filter(Boolean))];
@@ -130,7 +152,7 @@ export function toGame(raw: RawApp): Game | null {
   const curated = CURATION[raw.appId] ?? {};
   const features = inferFeatures(raw, tags);
 
-  return {
+  const facts = {
     appId: raw.appId,
     title: raw.title,
     summary: raw.summary ?? '',
@@ -158,6 +180,7 @@ export function toGame(raw: RawApp): Game | null {
     contentRating: toContentRating(raw.contentRating),
     listedOn: null,
   };
+  return completeGame(facts, raw.maxInstalls ?? null, readAt, raw.description);
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
@@ -186,6 +209,34 @@ export function toInitials(name: string | undefined): string {
   return picked.map((w) => `${[...w][0]!.toLocaleUpperCase()}.`).join(' ');
 }
 
+/** Studios often greet reviewers by name, so the same rule applies to their answers. */
+export function hideName(text: string, name: string | undefined): string {
+  const words = (name ?? '').match(/\p{L}[\p{L}\p{M}'’-]{2,}/gu) ?? [];
+  return words.reduce(
+    (hidden, word) =>
+      hidden.replace(new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, 'giu'), `${[...word][0]!.toLocaleUpperCase()}.`),
+    text,
+  );
+}
+
+function toReview(r: RawReview, text: string): Review {
+  const reply = r.replyText?.trim();
+  return {
+    id: r.id,
+    author: toInitials(r.userName),
+    date: r.date.slice(0, 10),
+    score: r.score,
+    text,
+    helpful: r.thumbsUp ?? 0,
+    reply: reply ? { text: hideName(reply, r.userName), date: r.replyDate?.slice(0, 10) ?? null } : null,
+    signals: signalsIn(text, r.score),
+  };
+}
+
+/** Every review as it is, newest first, for statistics. A rating without words still counts. */
+export const toRecentReviews = (raw: RawReview[], limit: number): Review[] =>
+  raw.slice(0, limit).filter((r) => r.score >= 1).map((r) => toReview(r, r.text?.trim() ?? ''));
+
 /** Keeps a mix of opinions, so each star filter in the UI has something to show. */
 export function toReviews(raw: RawReview[]): Review[] {
   const quota: Record<number, number> = { 5: 4, 4: 3, 3: 2, 2: 2, 1: 3 };
@@ -194,25 +245,22 @@ export function toReviews(raw: RawReview[]): Review[] {
     const text = r.text?.trim();
     if (!text || !quota[r.score]) continue;
     quota[r.score]!--;
-    picked.push({
-      id: r.id,
-      author: toInitials(r.userName),
-      date: r.date.slice(0, 10),
-      score: r.score,
-      text,
-      helpful: r.thumbsUp ?? 0,
-    });
+    picked.push(toReview(r, text));
   }
   return picked;
 }
 
 function toDataSafety(raw: RawDataSafety | null): DataSafety | null {
   if (!raw) return null;
-  const types = (list?: { type: string }[]) => [...new Set((list ?? []).map((d) => d.type))];
+  const types = (list?: RawSafetyItem[]) => [...new Set((list ?? []).map((d) => d.type))];
+  const items = (list?: RawSafetyItem[]): SafetyItem[] =>
+    (list ?? []).map((d) => ({ type: d.type, data: d.data ?? d.type, purpose: d.purpose ?? '', optional: d.optional ?? false }));
   return {
     collected: types(raw.collectedData),
     shared: types(raw.sharedData),
     practices: (raw.securityPractices ?? []).map((p) => p.practice),
+    collectedItems: items(raw.collectedData),
+    sharedItems: items(raw.sharedData),
   };
 }
 
@@ -237,6 +285,7 @@ export function toGameDetail(
     changelog: raw.recentChanges ? htmlToText(raw.recentChanges) : null,
     contentRatingReason: raw.contentRatingDescription ?? null,
     dataSafety: toDataSafety(safety),
+    developerId: raw.developerId ?? null,
     developerWebsite: httpUrl(raw.developerWebsite),
     privacyPolicy: httpUrl(raw.privacyPolicy),
     reviews: toReviews(reviews),
@@ -246,13 +295,71 @@ export function toGameDetail(
 const SUMMARY_KEYS = [
   'appId', 'title', 'summary', 'developer', 'icon', 'genre', 'tags', 'rating', 'ratingCount', 'installs', 'price',
   'originalPrice', 'currency', 'hasAds', 'hasIap', 'iapRange', 'playPass', 'offline', 'multiplayer', 'controller',
-  'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'listedOn',
+  'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'listedOn', 'monetizationTier', 'gameplayDNA',
+  'growthSource', 'growthAsOf', 'realInstalls', 'demoInstalls', 'growthWindowDays', 'installsGained7d', 'installsPerDayAvg',
+  'growthRate7d', 'ratingsGained7d', 'rankChange7d', 'daysSinceRelease', 'launchVelocity', 'isBreakout',
 ] as const satisfies (keyof Game)[];
 // Fails to compile when a field of Game is missing above.
-type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number]>;
+type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number] | 'installHistory'>;
 const nothingMissing: Missing extends never ? true : Missing = true;
 
 /** Drops the heavy detail fields, which are not kept in the library. */
 export function toSummary(detail: GameDetail): Game {
   return nothingMissing && (Object.fromEntries(SUMMARY_KEYS.map((key) => [key, detail[key]])) as unknown as Game);
 }
+
+/** Follows a path of positions through nested lists, where any step may be missing. */
+const at = (value: unknown, ...path: number[]): unknown =>
+  path.reduce<unknown>((v, i) => (Array.isArray(v) ? (v as unknown[])[i] : undefined), value);
+
+/**
+ * The "Similar games" row of a store page. The scraper package has a method for this, but it returns
+ * the first row of the page, which is "More by this developer" for any studio with several games.
+ */
+export function parseSimilar(html: string): RawListed[] {
+  for (const [, json] of html.matchAll(/AF_initDataCallback\(\{key: 'ds:\d+'[^]*?data:([^]*?), sideChannel: \{\}\}\);/g)) {
+    let data: unknown;
+    try {
+      data = JSON.parse(json!);
+    } catch {
+      continue;
+    }
+    const rows = at(data, 1, 1);
+    if (!Array.isArray(rows)) continue;
+    // Recognised by its address, because the title depends on the language.
+    const similar = rows.find((row) => {
+      const url = at(row, 21, 1, 2, 4, 2);
+      return typeof url === 'string' && !/^\/store\/apps\/dev/.test(url);
+    });
+    const games = at(similar, 21, 0);
+    if (!Array.isArray(games)) continue;
+    return games.flatMap((entry: unknown) => {
+      // The entry itself is wrapped once more on some pages.
+      const g = typeof at(entry, 0, 0) === 'string' ? entry : at(entry, 0);
+      const [appId, title, icon] = [at(g, 0, 0), at(g, 3), at(g, 1, 3, 2)];
+      if (typeof appId !== 'string' || typeof title !== 'string') return [];
+      const [developer, score, price, currency] = [at(g, 14), at(g, 4, 1), at(g, 8, 1, 0, 0), at(g, 8, 1, 0, 1)];
+      return [{
+        appId,
+        title,
+        icon: typeof icon === 'string' ? icon : '',
+        ...(typeof developer === 'string' && { developer }),
+        ...(typeof score === 'number' && { score }),
+        ...(typeof price === 'number' && { price: price / 1e6 }),
+        ...(typeof currency === 'string' && { currency }),
+      }];
+    });
+  }
+  return [];
+}
+
+/** Lists hold only the basics; the rest is added when our own catalog knows the game. */
+export const toRelated = (raw: RawListed): RelatedGame => ({
+  appId: raw.appId,
+  title: raw.title,
+  icon: raw.icon,
+  developer: raw.developer ?? '',
+  rating: raw.score ? Math.round(raw.score * 10) / 10 : null,
+  price: raw.price ?? 0,
+  currency: raw.currency ?? 'USD',
+});

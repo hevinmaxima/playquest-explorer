@@ -12,8 +12,11 @@ import {
   type Filters,
   type PriceScale,
 } from '../filters.ts';
+import { withDemoGrowth } from '../demo.ts';
+import { restoreGame } from '../growth.ts';
+import { monetizationTierOf } from '../monetization.ts';
 import { PAGE_SIZE, type QueryResult } from '../query.ts';
-import { GENRES, type Game, type Genre } from '../types.ts';
+import { GENRES, MONETIZATION_TIERS, type Game, type Genre } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
 import { orderOf, whereOf } from './where.ts';
 
@@ -49,7 +52,9 @@ CREATE TABLE IF NOT EXISTS games (
   onSale INT, hasAds INT, hasIap INT, playPass INT, offline INT, multiplayer INT, controller INT, editorsChoice INT,
   released INT, updated INT, sizeMb REAL, contentRating TEXT, weighted REAL, popularity REAL,
   sampled INT NOT NULL DEFAULT 0, checkedAt INT, title TEXT, developerText TEXT, text TEXT,
-  listed INT NOT NULL DEFAULT 0
+  listed INT NOT NULL DEFAULT 0,
+  installsGained7d REAL NOT NULL DEFAULT 0, growthRate7d REAL NOT NULL DEFAULT 0, rankChange7d INT, launchVelocity REAL,
+  tier INT NOT NULL DEFAULT 0
 );
 -- Kept apart so that filtering never has to read past the bulky part.
 CREATE TABLE IF NOT EXISTS cards (appId TEXT PRIMARY KEY, json TEXT) WITHOUT ROWID;
@@ -71,7 +76,8 @@ CREATE INDEX IF NOT EXISTS games_sampled ON games (sampled) WHERE sampled = 1;
 const COLUMNS = [
   'appId', 'genre', 'developer', 'rating', 'ratingCount', 'installs', 'price', 'onSale', 'hasAds', 'hasIap', 'playPass',
   'offline', 'multiplayer', 'controller', 'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'weighted',
-  'popularity', 'sampled', 'checkedAt', 'title', 'developerText', 'text', 'listed',
+  'popularity', 'sampled', 'checkedAt', 'title', 'developerText', 'text', 'listed', 'installsGained7d', 'growthRate7d',
+  'rankChange7d', 'launchVelocity', 'tier',
 ];
 const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})
   ON CONFLICT (appId) DO UPDATE SET ${COLUMNS.slice(1)
@@ -80,6 +86,8 @@ const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.ma
 
 const day = (iso: string | null) => (iso ? Math.floor(Date.parse(iso) / DAY) : null);
 const bit = (b: boolean) => (b ? 1 : 0);
+/** Stored as a number, so the order of MONETIZATION_TIERS must not change. */
+const tierNumber = (g: Parameters<typeof monetizationTierOf>[0]) => MONETIZATION_TIERS.indexOf(monetizationTierOf(g));
 
 /** One country's games, stored in a single SQLite file. */
 export class Library {
@@ -95,6 +103,38 @@ export class Library {
     // They also put games that were already read far too early in the queue.
     this.db.exec(`UPDATE queue SET priority = ${PRIORITY.known} WHERE priority = 0.95`);
     this.db.exec('CREATE INDEX IF NOT EXISTS games_listed ON games (listed) WHERE listed = 1');
+    if (!columns.some((c) => c.name === 'tier')) this.addGrowthColumns();
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS games_growing ON games (installsGained7d DESC) WHERE installsGained7d > 0;
+      CREATE INDEX IF NOT EXISTS games_tier ON games (tier, popularity DESC);
+    `);
+  }
+
+  /** For libraries made before growth was tracked. Only adds; nothing that was collected is changed. */
+  private addGrowthColumns() {
+    this.transaction(() => {
+      // Another process may have done this while we waited for our turn.
+      if (this.db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'tier'").get()) return;
+      this.db.exec(`
+        ALTER TABLE games ADD COLUMN installsGained7d REAL NOT NULL DEFAULT 0;
+        ALTER TABLE games ADD COLUMN growthRate7d REAL NOT NULL DEFAULT 0;
+        ALTER TABLE games ADD COLUMN rankChange7d INT;
+        ALTER TABLE games ADD COLUMN launchVelocity REAL;
+        ALTER TABLE games ADD COLUMN tier INT NOT NULL DEFAULT 0;
+      `);
+      const tier = (price: number, hasIap: boolean, hasAds: boolean) =>
+        tierNumber({ price, hasIap, hasAds, currency: 'USD', iapRange: null });
+      this.db.exec(`UPDATE games SET tier = CASE WHEN price > 0 THEN ${tier(1, false, false)}
+        WHEN hasIap = 1 AND hasAds = 1 THEN ${tier(0, true, true)} WHEN hasIap = 1 THEN ${tier(0, true, false)}
+        WHEN hasAds = 1 THEN ${tier(0, false, true)} ELSE ${tier(0, false, false)} END`);
+      // The price range of purchases is only in the card, and only for games whose page was read.
+      const update = this.db.prepare('UPDATE games SET tier = ? WHERE appId = ?');
+      const cards = this.db.prepare('SELECT json FROM cards JOIN games USING (appId) WHERE hasIap = 1 AND listed = 0').all();
+      for (const { json } of cards as { json: string }[]) {
+        const g = JSON.parse(json) as Game;
+        if (g.iapRange) update.run(tierNumber(g), g.appId);
+      }
+    });
   }
 
   close() {
@@ -151,13 +191,37 @@ export class Library {
       bit(g.hasAds), bit(g.hasIap), bit(g.playPass), bit(g.offline), bit(g.multiplayer), bit(g.controller),
       bit(g.editorsChoice), day(g.released), day(g.updated), g.sizeMb, g.contentRating, weightedRating(g),
       popularityOf(g), bit(sampled), checkedAt, normalizeText(g.title), normalizeText(g.developer), searchText(g),
-      bit(!!g.listedOn),
+      bit(!!g.listedOn), g.installsGained7d, g.growthRate7d, g.rankChange7d, g.launchVelocity, tierNumber(g),
     );
     this.run('INSERT OR REPLACE INTO cards VALUES (?, ?)', g.appId, JSON.stringify(g));
   }
 
   addGames(games: Game[], checkedAt = Date.now()) {
-    if (games.length) this.transaction(() => games.forEach((g) => this.putGame(g, checkedAt, false)));
+    if (games.length) this.transaction(() => games.forEach((g) => this.putGame(this.keepDemo(g, checkedAt), checkedAt, false)));
+  }
+
+  /** A store page has no history. Games that ship with demo growth keep it, based on the new facts. */
+  private keepDemo(g: Game, now: number): Game {
+    if (g.growthSource !== 'none') return g;
+    const row = this.one<{ json: string }>('SELECT json FROM cards WHERE appId = ?', g.appId);
+    const wasDemo = !!row && (JSON.parse(row.json) as Game).growthSource === 'demo';
+    return wasDemo ? withDemoGrowth(g, new Date(now).toISOString()) : g;
+  }
+
+  /** Adds demo growth to the bundled games of a library that was made before there was any. */
+  addDemoGrowth(appIds: string[], asOf: string) {
+    this.transaction(() => {
+      for (const appId of appIds) {
+        const known = this.getGame(appId);
+        if (!known || known.growthSource !== 'none') continue;
+        const g = withDemoGrowth(known, asOf);
+        this.run(
+          'UPDATE games SET installsGained7d = ?, growthRate7d = ?, rankChange7d = ?, launchVelocity = ? WHERE appId = ?',
+          g.installsGained7d, g.growthRate7d, g.rankChange7d, g.launchVelocity, appId,
+        );
+        this.run('INSERT OR REPLACE INTO cards VALUES (?, ?)', appId, JSON.stringify(g));
+      }
+    });
   }
 
   /**
@@ -195,7 +259,7 @@ export class Library {
         this.run('DELETE FROM queue WHERE appId = ?', appId);
         if (game) {
           if (!this.one('SELECT 1 FROM games WHERE appId = ?', appId)) added++;
-          this.putGame(game, now, queued?.sampled === 1);
+          this.putGame(this.keepDemo(game, now), now, queued?.sampled === 1);
           this.run('DELETE FROM others WHERE appId = ?', appId);
           // Links from popular pages tend to lead to popular games.
           for (const link of links) this.enqueueOne(link, PRIORITY.linked + bonus(game.installs), false);
@@ -274,9 +338,9 @@ export class Library {
 
   readGames = () => this.all<{ appId: string }>('SELECT appId FROM games WHERE listed = 0').map((r) => r.appId);
 
-  getGame(appId: string): Game | null {
+  getGame(appId: string, asOf = this.asOf()): Game | null {
     const row = this.one<{ json: string }>('SELECT json FROM cards WHERE appId = ?', appId);
-    return row ? (JSON.parse(row.json) as Game) : null;
+    return row ? restoreGame(JSON.parse(row.json) as Game, asOf) : null;
   }
 
   missing(appIds: string[]): string[] {
@@ -285,10 +349,19 @@ export class Library {
 
   /** Well-known games of one genre, as candidates for "similar games". */
   popularIn(genre: Genre, limit = 1500): Game[] {
+    const asOf = this.asOf();
     return this.all<{ json: string }>(
       'SELECT json FROM cards JOIN (SELECT appId FROM games WHERE genre = ? ORDER BY popularity DESC LIMIT ?) USING (appId)',
       genre, limit,
-    ).map((r) => JSON.parse(r.json) as Game);
+    ).map((r) => restoreGame(JSON.parse(r.json) as Game, asOf));
+  }
+
+  byDeveloper(developer: string, limit = 60): Game[] {
+    if (!developer) return [];
+    const asOf = this.asOf();
+    return this.all<{ appId: string }>(
+      'SELECT appId FROM games WHERE developer = ? ORDER BY popularity DESC LIMIT ?', developer, limit,
+    ).flatMap((r) => this.getGame(r.appId, asOf) ?? []);
   }
 
   private prices(): PriceScale {
@@ -315,11 +388,11 @@ export class Library {
   query({ filters, sort }: ExplorerState, saved: string[], offset: number, searchesStore: boolean): QueryResult {
     const asOf = this.asOf();
     const where = whereOf(filters, asOf, saved);
-    const order = orderOf(sort, filters.q);
+    const order = orderOf(sort, filters.q, asOf);
     const items = this.all<{ appId: string }>(
       `SELECT appId FROM games WHERE ${where.text} ORDER BY ${order.text} LIMIT ${PAGE_SIZE} OFFSET ?`,
       ...where.params, ...order.params, offset,
-    ).flatMap((r) => this.getGame(r.appId) ?? []);
+    ).flatMap((r) => this.getGame(r.appId, asOf) ?? []);
     if (offset > 0) return { items, summary: null };
 
     // One pass gives the genre counts, the total and the sample behind the estimate.
@@ -371,14 +444,15 @@ export class Library {
 
   /** Every match, one at a time, for exports of any length. */
   *export({ filters, sort }: ExplorerState, saved: string[]): Generator<Game> {
-    const where = whereOf(filters, this.asOf(), saved);
-    const order = orderOf(sort, filters.q);
+    const asOf = this.asOf();
+    const where = whereOf(filters, asOf, saved);
+    const order = orderOf(sort, filters.q, asOf);
     // The list of ids is fixed up front, so games collected meanwhile cannot shift the rows.
     const ids = this.db
       .prepare(`SELECT appId FROM games WHERE ${where.text} ORDER BY ${order.text}`)
       .all(...where.params, ...order.params) as { appId: string }[];
     for (const { appId } of ids) {
-      const game = this.getGame(appId);
+      const game = this.getGame(appId, asOf);
       if (game) yield game;
     }
   }

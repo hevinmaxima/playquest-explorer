@@ -1,5 +1,6 @@
 import type { CollectorStatus } from './library/collector.ts';
 import type { ImportProgress } from './library/import.ts';
+import type { CatalogStatus } from './types.ts';
 
 /** Everything the user can change from the page. */
 export const COUNTRIES = [
@@ -42,6 +43,7 @@ export interface AppStatus {
   /** False when hosted for other people; settings and collecting are then unavailable. */
   editable: boolean;
   settings: Settings;
+  catalog: CatalogStatus;
   librarySize: number;
   /** How many of those are only known from a list so far. */
   listedSize: number;

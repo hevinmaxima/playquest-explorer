@@ -1,5 +1,5 @@
 import type { QueryResult } from '../query.ts';
-import type { DataMode, Game, GameDetail } from '../types.ts';
+import type { CatalogStatus, DataMode, DeepBehavior, Game, GameDetail, RelatedGames } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
 
 /** Implement this to plug in another data source. Nothing in the UI depends on which one is used. */
@@ -13,5 +13,9 @@ export interface GameDataAdapter {
   search(query: string): Promise<number>;
   /** Resolves to null when the game does not exist. */
   getGame(appId: string): Promise<GameDetail | null>;
-  getSimilar(appId: string): Promise<Game[]>;
+  /** Suggestions from our own catalog. */
+  getRelated(appId: string): Promise<RelatedGames>;
+  /** Recent reviews, permissions and store recommendations. Only called when a game is opened. */
+  inspect(appId: string): Promise<DeepBehavior | null>;
+  status(): Promise<CatalogStatus>;
 }

@@ -3,18 +3,15 @@
 import { CircleAlert, SearchX } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { useExplorer } from '../explorer/ExplorerContext';
-import { GameLink, RatingText } from '../game-grid/parts';
-import { GameIcon } from '../ui/GameIcon';
 import { Message, primaryButton } from '../ui/Message';
 import { DetailHeader } from './DetailHeader';
-import { DetailTabs } from './DetailTabs';
-import { MediaGallery } from './MediaGallery';
-import { Metrics } from './Metrics';
-import { RatingBreakdown } from './RatingBreakdown';
-import { Reviews } from './Reviews';
-import { Section } from './Section';
+import { Ecosystem } from './Ecosystem';
+import { Inspector } from './Inspector';
+import { Unavailable } from './shared';
 import { useGameDetail } from './useGameDetail';
-import { useSimilar } from './useSimilar';
+import { useInspection } from './useInspection';
+import { useRelated } from './useRelated';
+import { Verdicts } from './Verdicts';
 
 function DetailSkeleton() {
   return (
@@ -33,7 +30,8 @@ function DetailSkeleton() {
 export function GameContent({ appId }: { appId: string }) {
   const { items, actions } = useExplorer();
   const { result, retry } = useGameDetail(appId);
-  const similar = useSimilar(appId, result.status !== 'loading');
+  const related = useRelated(appId, result.status !== 'loading');
+  const { inspection, retryInspection } = useInspection(appId);
   const detail = result.status === 'ready' ? result.detail : null;
   // The catalog entry fills the header instantly while the rest loads.
   const game = detail ?? items.find((g) => g.appId === appId);
@@ -61,7 +59,7 @@ export function GameContent({ appId }: { appId: string }) {
       {game ? (
         <>
           <DetailHeader game={game} />
-          <Metrics game={game} />
+          <Verdicts game={game} detail={detail} behavior={inspection.behavior} />
         </>
       ) : (
         <>
@@ -72,40 +70,15 @@ export function GameContent({ appId }: { appId: string }) {
 
       {result.status === 'loading' && <DetailSkeleton />}
       {result.status === 'error' && (
-        <Message icon={CircleAlert} title="The full details couldn’t be loaded">
-          <button type="button" className={`${primaryButton} mt-3`} onClick={retry}>
-            Try again
-          </button>
-        </Message>
+        <div className="pt-6">
+          <Unavailable onRetry={retry}>The full store page couldn’t be loaded. Below is what your catalog knows.</Unavailable>
+        </div>
       )}
-      {detail && (
+      {game && result.status !== 'loading' && (
         <>
-          <MediaGallery game={detail} />
-          <RatingBreakdown game={detail} />
-          <DetailTabs game={detail} />
-          <Reviews reviews={detail.reviews} />
+          <Inspector game={game} detail={detail} inspection={inspection} onRetry={retryInspection} />
+          <Ecosystem game={game} related={related} behavior={inspection.behavior} loading={inspection.status === 'loading' && !related} />
         </>
-      )}
-
-      {similar.length > 0 && (
-        <Section title="Similar games" tip="similar">
-          <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">
-            {similar.map((g) => (
-              <li key={g.appId}>
-                <GameLink
-                  game={g}
-                  className="flex h-full items-center gap-3 rounded-xl border bg-surface p-3 transition-colors hover:border-control hover:bg-raised"
-                >
-                  <GameIcon src={g.icon} title={g.title} className="size-12" />
-                  <span className="min-w-0 text-[13px]">
-                    <span className="line-clamp-2 text-sm leading-snug font-semibold">{g.title}</span>
-                    <RatingText game={g} />
-                  </span>
-                </GameLink>
-              </li>
-            ))}
-          </ul>
-        </Section>
       )}
     </div>
   );

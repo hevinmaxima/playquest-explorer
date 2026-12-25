@@ -4,6 +4,7 @@ import { Bookmark, Compass } from 'lucide-react';
 import clsx from 'clsx';
 import { SearchBox } from '../filters/SearchBox';
 import { useExplorer } from './ExplorerContext';
+import { FreshnessBadge } from './FreshnessBadge';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -22,6 +23,7 @@ export function Header() {
           <SearchBox />
         </div>
         <div className="ml-auto flex items-center gap-1">
+          <FreshnessBadge />
           <button
             type="button"
             aria-pressed={filters.savedOnly}
@@ -32,7 +34,7 @@ export function Header() {
             )}
           >
             <Bookmark aria-hidden className="size-4" />
-            Saved
+            <span className="max-sm:sr-only">Saved</span>
             <span className="tabular-nums">{saved.size}</span>
           </button>
           <ThemeToggle />

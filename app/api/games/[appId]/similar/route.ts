@@ -1,12 +1,14 @@
 import { getAdapter, isValidAppId } from '@/lib/adapters';
+import type { RelatedGames } from '@/lib/types';
 
 export async function GET(_request: Request, { params }: { params: Promise<{ appId: string }> }) {
   const { appId } = await params;
-  if (!isValidAppId(appId)) return Response.json({ games: [] });
+  const nothing: RelatedGames = { gameplay: [], ecosystem: [], fairer: [], studio: [] };
+  if (!isValidAppId(appId)) return Response.json(nothing);
   try {
-    return Response.json({ games: await (await getAdapter()).getSimilar(appId) });
+    return Response.json(await (await getAdapter()).getRelated(appId));
   } catch (error) {
     console.error(`Similar games failed for ${appId}:`, error);
-    return Response.json({ games: [] });
+    return Response.json(nothing);
   }
 }

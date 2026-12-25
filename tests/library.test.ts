@@ -1,8 +1,13 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_FILTERS, INSTALL_STEPS, PRICE_TYPES, RATING_TIERS, RELEASED, SIZE_TIERS, SORTS, TOGGLES, UPDATED, isHiddenGem, popularityOf, weightedRating, type Filters, type SortId, type ToggleKey } from '@/lib/filters';
+import { withDemoGrowth } from '@/lib/demo';
+import { DEFAULT_FILTERS, GAINS, INSTALL_STEPS, PRICE_TYPES, RATING_TIERS, RELEASED, SIZE_TIERS, SORTS, SURGES, TOGGLES, UPDATED, isHiddenGem, popularityOf, weightedRating, type Filters, type SortId, type ToggleKey } from '@/lib/filters';
+import { completeGame, isViralRelease } from '@/lib/growth';
 import { Library } from '@/lib/library/library';
 import { PAGE_SIZE, queryGames } from '@/lib/query';
-import { CONTENT_RATINGS, GENRES, type Game } from '@/lib/types';
+import { CONTENT_RATINGS, GENRES, MONETIZATION_TIERS, type Game } from '@/lib/types';
 import type { ExplorerState } from '@/lib/url-state';
 import { game } from './helpers';
 
@@ -40,6 +45,9 @@ function randomGames(count: number): Game[] {
       updated: r.chance(0.1) ? null : date(r.pick([40, 400])),
       sizeMb: r.chance(0.3) ? null : r.pick([20, 99, 100, 149, 150, 500, 999, 1000, 3000]),
       contentRating: r.pick([...CONTENT_RATINGS, 'Unrated']),
+      iapRange: r.pick([null, '$0.99 – $4.99', '$0.99 – $99.99']),
+      growthSource: 'tracked', installsGained7d: r.pick([0, 9999, 10_000, 25_000, 60_000, 2e6]), growthRate7d: r.pick([0, 9.9, 10, 25, 60, 150]),
+      rankChange7d: r.pick([null, -12, 0, 40]), launchVelocity: r.pick([null, 10, 4999, 5000, 80_000]),
     }),
   );
 }
@@ -62,6 +70,9 @@ function randomState(r: ReturnType<typeof random>): ExplorerState {
   if (r.chance(0.15)) f.sizes = r.some(SIZE_TIERS, 0.5).map((t) => t.id);
   if (r.chance(0.1)) f.maxSize = 150;
   if (r.chance(0.15)) f.contentRatings = r.some(CONTENT_RATINGS, 0.5);
+  if (r.chance(0.15)) f.gain = r.pick(GAINS).id;
+  if (r.chance(0.15)) f.surge = r.pick(SURGES).id;
+  if (r.chance(0.15)) f.tiers = r.some(MONETIZATION_TIERS, 0.5);
   return { filters: f, sort: r.pick(SORTS).id, view: 'grid' };
 }
 
@@ -93,6 +104,11 @@ describe('library queries', () => {
         newest: (g) => g.released,
         updated: (g) => g.updated,
         price: (g) => g.price,
+        growing: (g) => g.installsGained7d,
+        surge: (g) => g.growthRate7d,
+        viral: (g) => [isViralRelease(g, context.asOf), g.launchVelocity],
+        climbers: (g) => g.rankChange7d,
+        tier: (g) => g.monetizationTier,
       };
       const keys = (list: Game[]) => list.map((g) => [sortedOn[state.sort](g), g.ratingCount]);
       expect(keys(actual.items), label).toEqual(keys(expected.items));
@@ -140,6 +156,37 @@ describe('library writing', () => {
     expect(library.query(state, [], 0, true).summary!.estimate).toBeNull();
     read(ids.slice(30));
     expect(library.query(state, [], 0, true).summary!.estimate).toBe(4000);
+  });
+
+  it('keeps demo growth when a page is read again, but never invents it', () => {
+    library.addGames([game({ appId: 'com.new' }), withDemoGrowth(game({ appId: 'com.seed' }), '2026-12-01')]);
+    library.savePages(['com.new', 'com.seed'].map((appId) => ({ appId, game: completeGame(game({ appId }), 1_234_567, '2026-12-25'), links: [] })), NOW);
+    expect(library.getGame('com.new')).toMatchObject({ growthSource: 'none', realInstalls: 1_234_567 });
+    expect(library.getGame('com.seed')).toMatchObject({ growthSource: 'demo', realInstalls: 1_234_567, growthAsOf: '2026-12-25' });
+  });
+
+  it('upgrades a library made by an older version without losing anything', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'playquest-')), 'old.db');
+    const old = new Library(file);
+    const plain = (g: Game) => JSON.stringify(Object.fromEntries(Object.entries(g).filter(([k]) => !['growthSource', 'monetizationTier', 'gameplayDNA', 'installsGained7d'].includes(k))));
+    const games = [game({ appId: 'com.a', hasAds: true, hasIap: true, iapRange: '$99.99' }), game({ appId: 'com.b', price: 3 }), game({ appId: 'com.c', hasAds: true })];
+    old.addGames(games);
+    old.db.exec('DROP INDEX games_growing; DROP INDEX games_tier;');
+    for (const c of ['installsGained7d', 'growthRate7d', 'rankChange7d', 'launchVelocity', 'tier']) old.db.exec(`ALTER TABLE games DROP COLUMN ${c}`);
+    for (const g of games) old.db.prepare('UPDATE cards SET json = ? WHERE appId = ?').run(plain(g), g.appId);
+    old.close();
+
+    const upgraded = new Library(file);
+    expect(upgraded.size()).toBe(3);
+    const find = (filters: Partial<Filters>) => upgraded.query({ filters: { ...DEFAULT_FILTERS, ...filters }, sort: 'relevance', view: 'grid' }, [], 0, true).items.map((g) => g.appId);
+    expect(find({ tiers: ['Heavy Live-Ops / High IAP Ceiling'] })).toEqual(['com.a']);
+    expect(find({ tiers: ['Premium One-Time'] })).toEqual(['com.b']);
+    expect(find({ tiers: ['Ad-Supported Free'] })).toEqual(['com.c']);
+    upgraded.addDemoGrowth(['com.a', 'com.missing'], '2026-12-25');
+    expect(upgraded.getGame('com.a')!.growthSource).toBe('demo');
+    expect(upgraded.getGame('com.b')).toMatchObject({ growthSource: 'none', installsGained7d: 0, monetizationTier: 'Premium One-Time' });
+    upgraded.close();
+    new Library(file).close();
   });
 
   it('removes games that left the store, and updates changed ones', () => {

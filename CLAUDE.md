@@ -83,3 +83,13 @@ Every metric, badge, and technical filter must be self-explanatory for non-techn
 * Organize code cleanly into modular components (`/components/filters`, `/components/game-grid`, `/components/game-detail`, `/components/ui`, `/data`, `/lib`).
 * Ensure zero TypeScript errors, full mobile responsiveness, keyboard navigation support (ESC closes detail view), and smooth micro-interactions.
 * Start by outlining the folder structure and TypeScript data schema (`Game` interface), then implement the complete working application.
+
+## 8. Version 2: Growth, Behavior & Daily Tracking (built, see `README.md` for setup)
+* **Data modes (`DATA_MODE`):** `mock` = Seed Mode (local SQLite library, bundled games), `live` = `public/data/games.json` from the daily job with the bundled games as fallback, `charts` = top charts in memory. Adapters live in `lib/adapters/`; components only use `lib/playStoreService.ts`.
+* **Growth is never passed off as real when it is not.** `growthSource` is `tracked`, `demo` or `none`, and `demoInstalls` marks a simulated counter. Anything that shows these numbers must show the "demo" mark. Never make up reviews, studio replies or privacy facts.
+* **Growth math** is in `lib/growth.ts`, the simulation in `lib/demo.ts`. A viral release is judged by its release date, not by the stored `daysSinceRelease`, which grows stale.
+* **Filter rules exist twice** (`lib/filters.ts` and `lib/library/where.ts`). Change both; `tests/library.test.ts` compares them. New columns need a migration in `lib/library/library.ts` that only adds.
+* **Daily job:** `scripts/update-catalog.mjs` (logic in `lib/catalog-job.ts`), scheduled by `.github/workflows/daily-scrape.yml`. It reads charts and app pages only. It needs **Settings → Actions → General → Read and write permissions**. Users add games in `data/watchlist.json`.
+* **On-demand inspector:** `/api/game/[appId]` (logic in `lib/adapters/inspect.ts`) reads reviews, permissions, similar games and the studio's games only when a game is opened. Complete answers get `s-maxage=86400`; demo or partial ones get `no-store`.
+* **`google-play-scraper`'s `similar()` returns "More by this developer".** Use `parseSimilar` in `lib/normalize.ts`.
+* **Checks:** `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SEED_IDS } from '@/data/seed-ids';
-import { DEFAULT_FILTERS, filterGames, INSTALL_STEPS, RATING_TIERS, RELEASED, SIZE_TIERS, UPDATED, type Filters } from '@/lib/filters';
+import { DEFAULT_FILTERS, filterGames, GAINS, INSTALL_STEPS, RATING_TIERS, RELEASED, SIZE_TIERS, SURGES, UPDATED, type Filters } from '@/lib/filters';
 import { htmlToText, toGame, toInitials, type RawApp } from '@/lib/normalize';
 import { PRESETS } from '@/lib/presets';
+import { seedGames, type SeedFile } from '@/lib/seed';
 import { similarGames } from '@/lib/similar';
-import { CONTENT_RATINGS, GENRES, type Game, type GameDetail } from '@/lib/types';
+import { CONTENT_RATINGS, GENRES, MONETIZATION_TIERS, type GameDetail } from '@/lib/types';
 
 const read = (name: string) => JSON.parse(readFileSync(`data/${name}`, 'utf8'));
-const catalog = read('catalog.json') as { asOf: string; games: Game[] };
+const file = read('catalog.json') as SeedFile;
+const catalog = { asOf: file.asOf, games: seedGames(file) };
 const details = read('details.json') as Record<string, GameDetail>;
 const count = (f: Partial<Filters>) =>
   filterGames(catalog.games, { ...DEFAULT_FILTERS, ...f }, { asOf: catalog.asOf, saved: new Set() }).length;
@@ -17,7 +19,7 @@ describe('bundled snapshot', () => {
   it('is large, unique and has full details for the hand-picked games', () => {
     expect(catalog.games.length).toBeGreaterThanOrEqual(4000);
     expect(new Set(catalog.games.map((g) => g.appId)).size).toBe(catalog.games.length);
-    const byId = new Map(catalog.games.map((g) => [g.appId, g]));
+    const byId = new Map(file.games.map((g) => [g.appId, g]));
     expect(Object.keys(details).length).toBeGreaterThan(SEED_IDS.length * 0.95);
     for (const d of Object.values(details)) expect(d).toMatchObject(byId.get(d.appId)!);
   });
@@ -32,7 +34,10 @@ describe('bundled snapshot', () => {
       ...UPDATED.map((u) => ({ updated: u.id })),
       ...SIZE_TIERS.map((s) => ({ sizes: [s.id] })),
       ...CONTENT_RATINGS.map((c) => ({ contentRatings: [c] })),
-      ...(['noAds', 'noIap', 'playPass', 'offline', 'multiplayer', 'controller', 'editorsChoice'] as const).map((k) => ({ [k]: true })),
+      ...(['noAds', 'noIap', 'playPass', 'offline', 'multiplayer', 'controller', 'editorsChoice', 'viral', 'breakout'] as const).map((k) => ({ [k]: true })),
+      ...GAINS.map((x) => ({ gain: x.id })),
+      ...SURGES.map((x) => ({ surge: x.id })),
+      ...MONETIZATION_TIERS.map((t) => ({ tiers: [t] })),
       ...PRESETS.map((p) => p.patch),
     ];
     for (const o of options) expect(count(o), JSON.stringify(o)).toBeGreaterThan(0);

@@ -1,17 +1,19 @@
 import {
   DEFAULT_FILTERS,
+  GAINS,
   INSTALL_STEPS,
   PRICE_TYPES,
   RATING_TIERS,
   RELEASED,
   SIZE_TIERS,
   SORTS,
+  SURGES,
   UPDATED,
   type Filters,
   type SortId,
   type ToggleKey,
 } from './filters.ts';
-import { CONTENT_RATINGS, GENRES } from './types.ts';
+import { CONTENT_RATINGS, GENRES, MONETIZATION_TIERS } from './types.ts';
 
 export type ViewMode = 'grid' | 'table';
 
@@ -31,11 +33,15 @@ const TOGGLE_PARAMS: Record<ToggleKey, string> = {
   multiplayer: 'mp',
   controller: 'pad',
   editorsChoice: 'choice',
+  viral: 'viral',
+  breakout: 'hot',
   savedOnly: 'saved',
 };
 const TOGGLE_KEYS = Object.keys(TOGGLE_PARAMS) as ToggleKey[];
 
 const CONTENT_PARAMS = ['e', 'e10', 't', 'm'] as const;
+/** In the order of MONETIZATION_TIERS. */
+const TIER_PARAMS = ['free', 'premium', 'ads', 'light', 'hybrid', 'heavy'] as const;
 
 /** URLs are user input: anything unrecognised falls back to the default instead of breaking. */
 export function parseState(params: URLSearchParams): ExplorerState {
@@ -83,6 +89,9 @@ export function parseState(params: URLSearchParams): ExplorerState {
     contentRatings: manyOf('cr', CONTENT_PARAMS.map((id) => ({ id }))).map(
       (id) => CONTENT_RATINGS[CONTENT_PARAMS.indexOf(id)]!,
     ),
+    gain: oneOf('gain', GAINS, 'any'),
+    surge: oneOf('surge', SURGES, 'any'),
+    tiers: manyOf('tier', TIER_PARAMS.map((id) => ({ id }))).map((id) => MONETIZATION_TIERS[TIER_PARAMS.indexOf(id)]!),
   };
   for (const key of TOGGLE_KEYS) filters[key] = params.get(TOGGLE_PARAMS[key]) === '1';
 
@@ -115,6 +124,9 @@ export function serializeState({ filters: f, sort, view }: ExplorerState): strin
   add('size', f.sizes.join(','));
   add('smax', f.maxSize);
   add('cr', f.contentRatings.map((c) => CONTENT_PARAMS[CONTENT_RATINGS.indexOf(c)]!).join(','));
+  add('gain', f.gain, 'any');
+  add('surge', f.surge, 'any');
+  add('tier', f.tiers.map((t) => TIER_PARAMS[MONETIZATION_TIERS.indexOf(t)]!).join(','));
   add('sort', sort, 'relevance');
   add('view', view, 'grid');
   // Commas are legal in a query string, and far easier to read unescaped.

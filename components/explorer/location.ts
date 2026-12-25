@@ -29,3 +29,12 @@ function subscribe(listener: () => void) {
 
 export const useUrlPath = () => useSyncExternalStore(subscribe, () => window.location.pathname, () => '/');
 export const useUrlQuery = () => useSyncExternalStore(subscribe, () => window.location.search, () => '');
+
+export function openAppIdIn(pathname: string): string | null {
+  const id = pathname.match(/^\/game\/([^/]+)$/)?.[1];
+  try {
+    return id ? decodeURIComponent(id) : null;
+  } catch {
+    return id ?? null;
+  }
+}

@@ -3,6 +3,9 @@ import type { Game } from './types.ts';
 
 const yesNo = (b: boolean) => (b ? 'Yes' : 'No');
 
+/** The simulated numbers must stay recognisable once they are in a spreadsheet. */
+const GROWTH_SOURCE = { tracked: 'Daily snapshots', demo: 'DEMO, not real', none: 'Not tracked' };
+
 const COLUMNS: [string, (g: Game) => string | number | null][] = [
   ['Title', (g) => g.title],
   ['Developer', (g) => g.developer],
@@ -23,6 +26,14 @@ const COLUMNS: [string, (g: Game) => string | number | null][] = [
   ['Multiplayer', (g) => yesNo(g.multiplayer)],
   ['Controller', (g) => yesNo(g.controller)],
   ['Content rating', (g) => g.contentRating],
+  ['Monetization tier', (g) => g.monetizationTier],
+  ['Exact downloads', (g) => (g.demoInstalls ? null : g.realInstalls)],
+  ['Downloads per day since release', (g) => (g.demoInstalls ? null : g.launchVelocity)],
+  ['Downloads gained in 7 days', (g) => (g.growthSource === 'none' ? null : g.installsGained7d)],
+  ['Growth in 7 days (%)', (g) => (g.growthSource === 'none' ? null : g.growthRate7d)],
+  ['Chart places climbed in 7 days', (g) => g.rankChange7d],
+  ['Growth data', (g) => GROWTH_SOURCE[g.growthSource]],
+  ['Gameplay', (g) => g.gameplayDNA.join(', ')],
   ['Tags', (g) => g.tags.join(', ')],
   ['Data from', (g) => (g.listedOn ? `List of ${g.listedOn}` : 'Google Play')],
   ['App ID', (g) => g.appId],

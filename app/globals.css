@@ -16,6 +16,7 @@
   --accent-soft: #dcf0e6;
   --star: #c46f00;
   --sale: #b3261e;
+  --sale-soft: #fbe9e7;
 }
 
 .dark {
@@ -32,6 +33,7 @@
   --accent-soft: #15392d;
   --star: #fbbf24;
   --sale: #ff9a8f;
+  --sale-soft: #3b1f1d;
 }
 
 @theme inline {
@@ -47,6 +49,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-star: var(--star);
   --color-sale: var(--sale);
+  --color-sale-soft: var(--sale-soft);
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Bricolage Grotesque Variable', 'Geist Variable', ui-sans-serif, sans-serif;
 

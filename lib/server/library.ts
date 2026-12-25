@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { Library } from '../library/library';
-import type { Game } from '../types';
+import { seedGames, type SeedFile } from '../seed';
 import { getSettings } from './settings';
 import { home, readBundled, shared } from './store';
 
@@ -22,9 +22,14 @@ async function openLibrary(country: string): Promise<Library> {
   }
   // The bundled games carry US prices, so other countries start empty and are collected.
   if (country === 'us' && library.size() === 0) {
-    const { asOf, games } = (await readBundled('catalog.json')) as { asOf: string; games: Game[] };
-    library.addGames(games, Date.parse(asOf));
-    library.setMeta('asOf', asOf);
+    const file = (await readBundled('catalog.json')) as SeedFile;
+    library.addGames(seedGames(file), Date.parse(file.asOf));
+    library.setMeta('asOf', file.asOf);
+    library.setMeta('demoGrowth', true);
+  } else if (country === 'us' && !library.getMeta('demoGrowth')) {
+    const { asOf, games } = (await readBundled('catalog.json')) as SeedFile;
+    library.addDemoGrowth(games.map((g) => g.appId), asOf);
+    library.setMeta('demoGrowth', true);
   }
   return library;
 }

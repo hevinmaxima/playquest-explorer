@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { completeGame } from '../growth.ts';
 import { toGenre } from '../normalize.ts';
 import type { Game } from '../types.ts';
 import type { Library } from './library.ts';
@@ -96,10 +97,14 @@ export function rowReader(header: string): ((line: string) => Row | null) | null
     const rating = Number(get('rating'));
     const developer = get('developer');
     if (!title) return { appId, game: null, isGame: true };
+    const installs = Number(get('installs'));
+    const listedOn = isoDay(get('asOf')) ?? new Date().toISOString().slice(0, 10);
+    // A round milestone says nothing about the exact number.
+    const exact = installs > toMilestone(installs) ? Math.round(installs) : null;
     return {
       appId,
       isGame: true,
-      game: {
+      game: completeGame({
         appId,
         title,
         summary: '',
@@ -110,7 +115,7 @@ export function rowReader(header: string): ((line: string) => Row | null) | null
         tags: [],
         rating: rating >= 1 && rating <= 5 ? Math.round(rating * 10) / 10 : null,
         ratingCount: Math.round(Number(get('ratings'))) || 0,
-        installs: toMilestone(Number(get('installs'))),
+        installs: toMilestone(installs),
         price: Number(get('price')) || 0,
         originalPrice: null,
         currency: 'USD',
@@ -126,8 +131,8 @@ export function rowReader(header: string): ((line: string) => Row | null) | null
         updated: isoDay(get('updated')),
         sizeMb: null,
         contentRating: 'Unrated',
-        listedOn: isoDay(get('asOf')) ?? new Date().toISOString().slice(0, 10),
-      },
+        listedOn,
+      }, exact, listedOn),
     };
   };
 }

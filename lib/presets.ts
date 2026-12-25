@@ -1,10 +1,12 @@
-import { DEFAULT_FILTERS, type Filters } from './filters.ts';
+import { DEFAULT_FILTERS, type Filters, type SortId } from './filters.ts';
 
 export interface Preset {
   id: string;
   label: string;
   description: string;
   patch: Partial<Filters>;
+  /** Also changes the order, when the point of the preset is a ranking. */
+  sort?: SortId;
 }
 
 export const PRESETS: Preset[] = [
@@ -49,6 +51,13 @@ export const PRESETS: Preset[] = [
     label: 'Fresh Releases',
     description: 'Released within the last 90 days.',
     patch: { released: '90d' },
+  },
+  {
+    id: 'breakout',
+    label: '🚀 Breakout Hits',
+    description: 'Grew 25% or more in a week with 25K+ new downloads, or a new release with 5K+ downloads a day. Fastest growing first.',
+    patch: { breakout: true },
+    sort: 'growing',
   },
 ];
 

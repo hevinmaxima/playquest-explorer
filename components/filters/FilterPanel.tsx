@@ -1,17 +1,19 @@
 'use client';
 
 import {
+  GAINS,
   INSTALL_STEPS,
   PRICE_TYPES,
   RATING_TIERS,
   RELEASED,
   SIZE_TIERS,
+  SURGES,
   TOGGLES,
   UPDATED,
   type ToggleKey,
 } from '@/lib/filters';
 import { formatInstalls, formatNumber, formatPrice } from '@/lib/format';
-import { CONTENT_RATINGS } from '@/lib/types';
+import { CONTENT_RATINGS, MONETIZATION_TIERS } from '@/lib/types';
 import { useExplorer } from '../explorer/ExplorerContext';
 import { Pill } from '../ui/Pill';
 import { RangeSlider } from '../ui/RangeSlider';
@@ -41,6 +43,19 @@ export function FilterPanel() {
   return (
     <div className="py-1">
       <GenreFilter />
+
+      <FilterSection title="Growth & Breakout Velocity" tip="growth">
+        <SubLabel tip="gain" label="7-day downloads gained">7-day downloads gained</SubLabel>
+        <ChoicePills label="7-day downloads gained" value={f.gain} options={GAINS} onChange={(gain) => set({ gain })} />
+        <div className="mt-4">
+          <SubLabel tip="surge" label="7-day growth surge">7-day growth surge (%)</SubLabel>
+          <ChoicePills label="7-day growth surge" value={f.surge} options={SURGES} onChange={(surge) => set({ surge })} />
+        </div>
+        <div className="mt-3">
+          {toggle('viral', 'viral')}
+          {toggle('breakout', 'breakout')}
+        </div>
+      </FilterSection>
 
       <FilterSection title="Star rating" tip="rating">
         <RangeSlider
@@ -132,6 +147,16 @@ export function FilterPanel() {
         {toggle('noAds', 'ads')}
         {toggle('noIap', 'iap')}
         {toggle('playPass', 'playPass')}
+        <div className="mt-3">
+          <SubLabel tip="tier" label="monetization tiers">Monetization tier</SubLabel>
+          <div role="group" aria-label="Monetization tier" className="-mx-1.5">
+            {MONETIZATION_TIERS.map((t) => (
+              <CheckRow key={t} checked={f.tiers.includes(t)} onChange={() => set({ tiers: toggled(f.tiers, t) })}>
+                {t}
+              </CheckRow>
+            ))}
+          </div>
+        </div>
       </FilterSection>
 
       <FilterSection title="Playability" tip="features">

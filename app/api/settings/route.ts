@@ -1,3 +1,4 @@
+import { getAdapter, usesLibrary } from '@/lib/adapters';
 import { collectorStatus, syncCollector } from '@/lib/server/collector';
 import { importBundledList, importStatus } from '@/lib/server/import';
 import { getLibrary } from '@/lib/server/library';
@@ -7,10 +8,25 @@ import { cleanSettings, GAMES_IN_STORE, type AppStatus } from '@/lib/settings';
 export const dynamic = 'force-dynamic';
 
 async function status(): Promise<AppStatus> {
-  const [settings, library] = await Promise.all([getSettings(), getLibrary()]);
+  const [settings, catalog] = await Promise.all([getSettings(), getAdapter().then((adapter) => adapter.status())]);
+  if (!usesLibrary())
+    return {
+      editable: false,
+      settings: { ...settings, country: catalog.country },
+      catalog,
+      librarySize: catalog.games,
+      listedSize: 0,
+      storeSize: GAMES_IN_STORE,
+      asOf: catalog.updatedAt ?? '',
+      collector: null,
+      collectorFailed: false,
+      listImport: null,
+    };
+  const library = await getLibrary();
   return {
-    editable: isEditable() && process.env.DATA_MODE !== 'live',
+    editable: isEditable(),
     settings,
+    catalog,
     librarySize: library.size(),
     listedSize: library.listedGames(),
     listImport: await importStatus(),
@@ -22,7 +38,7 @@ async function status(): Promise<AppStatus> {
 
 export async function GET() {
   // Opening the page is enough to carry on collecting after a restart.
-  if (process.env.DATA_MODE !== 'live') {
+  if (usesLibrary()) {
     await importBundledList();
     await syncCollector();
   }

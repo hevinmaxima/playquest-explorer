@@ -11,7 +11,9 @@ import { InfoTip } from '../ui/InfoTip';
 import { secondaryButton } from '../ui/Message';
 import { Pill } from '../ui/Pill';
 
-const SORT_TIPS: Partial<Record<SortId, TipKey>> = { gems: 'gems', rating: 'highestRated' };
+const SORT_TIPS: Partial<Record<SortId, TipKey>> = {
+  gems: 'gems', rating: 'highestRated', growing: 'gain', surge: 'surge', viral: 'launchVelocity', climbers: 'climbers', tier: 'tier',
+};
 const VIEWS = [
   { id: 'grid', label: 'Card view', icon: LayoutGrid },
   { id: 'table', label: 'Table view', icon: Table2 },
@@ -35,7 +37,12 @@ export function Toolbar({ sidebarOpen, onToggleSidebar, onOpenDrawer }: ToolbarP
             key={p.id}
             active={isPresetActive(p, filters)}
             title={p.description}
-            onClick={() => actions.setFilters(togglePreset(p, filters))}
+            onClick={() => {
+              const patch = { ...filters, ...togglePreset(p, filters) };
+              const leaving = isPresetActive(p, filters);
+              if (!p.sort) actions.setFilters(togglePreset(p, filters));
+              else actions.setState({ filters: patch, sort: !leaving ? p.sort : sort === p.sort ? 'relevance' : sort });
+            }}
             className="px-4 py-2 text-sm"
           >
             {p.label}

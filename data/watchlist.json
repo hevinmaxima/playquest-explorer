@@ -1,0 +1,9 @@
+{
+  "about": "Games the daily job always tracks, even when they are in no chart. Use the id from a game's Google Play address: play.google.com/store/apps/details?id=THIS_PART",
+  "games": [
+    "com.chucklefish.stardewvalley",
+    "com.playstack.balatro.android",
+    "com.poncle.vampiresurvivors",
+    "com.noodlecake.altosadventure"
+  ]
+}

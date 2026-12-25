@@ -87,9 +87,7 @@ async function main() {
     for (let i = 0; i < 40 && (await probe(port)) === 'ours'; i++) await sleep(250);
   }
   if (install)
-    step('Installing (a few minutes the first time)...', 'npm', ['install', '--no-audit', '--no-fund'], {
-      shell: process.platform === 'win32',
-    });
+    step('Installing (a few minutes the first time)...', 'npm install --no-audit --no-fund', [], { shell: true });
   if (build) step('Preparing the app (only after changes)...', process.execPath, [nextBin, 'build']);
 
   console.log('  Starting...');

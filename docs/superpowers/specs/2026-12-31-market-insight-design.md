@@ -1,6 +1,6 @@
 # Market insight: Fresh Radar, reality filters and the Market page
 
-Status: approved on 31 December 2026, with a 5 GB daily limit and the small daily review reading of stage 3.
+Status: all three stages are built (31 December 2026). See "As built" at the end for what differs from the plan.
 
 ## Intent
 
@@ -162,3 +162,22 @@ with real data.
 ## Left to the builder
 
 Table and file layouts, how ids are stored, component structure, and exact wording of labels and tooltips.
+
+## As built
+
+Limits that changed after checking them on real games. The current values are in `LIMITS` in `lib/insights.ts`.
+
+| Rule | Designed | Built | Why |
+|---|---|---|---|
+| 1-star share in Hype vs Reality | 25% | 20% | At 25% it found nothing that the star rating missed |
+| Recent reviews below the rating | 1.0 stars | 1.25 stars | 1.0 flagged 22% of the sampled games; reviews are usually 0.5 stars stricter |
+| Possible opening | faster than the middle | at least 25% faster | 0.6% against 0.5% is noise |
+| Closely watched games | any game with 500+ new downloads | 500+ a week, up to 90 days old | Keeps the daily limit for new games |
+| Likely High Retention | ratings per download | also long-time players in recent reviews; left out when they mostly talk about giving up | Uses the review counts of stage 3 |
+
+Not proven yet, because it needs time:
+
+- A complete pass through Google's list, and the first weekly comparison on the full list. A rehearsal on part of it worked.
+- Whether ids disappear from the list and come back. That would only cost extra downloads, because the Radar goes by release date.
+- Rising Early, which needs two weeks of readings (about 9 January 2027).
+- Reviews read by the scheduled job. The same script worked when run by hand.

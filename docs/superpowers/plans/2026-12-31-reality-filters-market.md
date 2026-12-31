@@ -1,6 +1,6 @@
 # Reality Filters and Market Page Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Four filters that separate hype from reality, each with its reasons, and a page that compares genres and game styles.
 
@@ -36,22 +36,22 @@
 
 ### Task 1: Facts
 
-- [ ] `Growth` gains `acceleration: number | null` and `chartRank: number | null`; `Game` gains `oneStarPct: number | null` and optional `insights: Insight[]`. The page reader fills `oneStarPct` from the star split. Older saved games read as null.
+- [x] `Growth` gains `acceleration: number | null` and `chartRank: number | null`; `Game` gains `oneStarPct: number | null` and optional `insights: Insight[]`. The page reader fills `oneStarPct` from the star split. Older saved games read as null.
 
 ### Task 2: Rules
 
-- [ ] `lib/insights.ts`: `INSIGHTS`, `LIMITS`, `benchmarksOf(rows): Benchmarks`, `reasonsFor(id, game, context): string[] | null`, `insightsOf(game, context): Insight[]`. Tests for every limit, missing data, demo growth and stale growth.
-- [ ] Toggles `hype`, `unhappy`, `rising`, `retention` and the filter `style` in `lib/filters.ts`, `lib/library/where.ts`, `lib/url-state.ts`. New library columns `oneStarPct`, `exactInstalls`, `acceleration`, `chartRank`, `dna`. The 1,500 random combinations include all of them.
-- [ ] `QuerySummary.measured`: games whose growth was measured in the past week.
+- [x] `lib/insights.ts`: `INSIGHTS`, `LIMITS`, `benchmarksOf(rows): Benchmarks`, `reasonsFor(id, game, context): string[] | null`, `insightsOf(game, context): Insight[]`. Tests for every limit, missing data, demo growth and stale growth.
+- [x] Toggles `hype`, `unhappy`, `rising`, `retention` and the filter `style` in `lib/filters.ts`, `lib/library/where.ts`, `lib/url-state.ts`. New library columns `oneStarPct`, `exactInstalls`, `acceleration`, `chartRank`, `dna`. The 1,500 random combinations include all of them.
+- [x] `QuerySummary.measured`: games whose growth was measured in the past week.
 
 ### Task 3: Market
 
-- [ ] `lib/market.ts`: `marketLines(games, by: 'genre' | 'style', asOf)`; a line needs 15 games; an opening grows faster than the middle, is rated below it, and its top 5 take less than half. `/api/market`, adapters, service.
+- [x] `lib/market.ts`: `marketLines(games, by: 'genre' | 'style', asOf)`; a line needs 15 games; an opening grows faster than the middle, is rated below it, and its top 5 take less than half. `/api/market`, adapters, service.
 
 ### Task 4: Page
 
-- [ ] "Reality check" filters, "Game style" choice, four presets, reasons on cards while a filter is on, badges with reasons in the inspector, `/market` page, "Recent Rating Drop" at -1.0.
+- [x] "Reality check" filters, "Game style" choice, four presets, reasons on cards while a filter is on, badges with reasons in the inspector, `/market` page, "Recent Rating Drop" at -1.0.
 
 ### Task 5: Prove it
 
-- [ ] All checks, upgrade of a copy of the real library, browser run, README and CLAUDE.md.
+- [x] All checks, upgrade of a copy of the real library, browser run, README and CLAUDE.md.

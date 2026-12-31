@@ -1,5 +1,6 @@
 import { demoHistory } from '../demo';
 import { joinGrowth } from '../growth';
+import type { Library } from '../library/library';
 import { toSummary } from '../normalize';
 import { getLibrary } from '../server/library';
 import { getSettings, isEditable } from '../server/settings';
@@ -10,11 +11,12 @@ import { fetchGames, readGoogle, searchGoogle } from './google';
 import { inspectGame } from './inspect';
 import type { GameDataAdapter } from './types';
 
-/** Only the bundled games have growth here, and it is simulated. */
-const withGrowth = (detail: GameDetail, known: Game | null): GameDetail =>
-  known?.growthSource === 'demo'
-    ? { ...joinGrowth(detail, known), installHistory: demoHistory(known, known.growthAsOf!) }
-    : detail;
+/** Measured growth where there are readings. Until then, the bundled games have simulated growth. */
+function withGrowth(detail: GameDetail, library: Library, known: Game | null): GameDetail {
+  if (!known) return detail;
+  if (known.growthSource === 'demo') return { ...joinGrowth(detail, known), installHistory: demoHistory(known, known.growthAsOf!) };
+  return { ...(known.growthSource === 'tracked' ? joinGrowth(detail, known) : detail), installHistory: library.history(known.appId) };
+}
 
 /**
  * The default: a library on this computer. It starts with the bundled games, works offline, and
@@ -52,11 +54,11 @@ export const libraryAdapter: GameDataAdapter = {
     try {
       const detail = await readGoogle((await getSettings()).country, appId);
       if (detail && isEditable()) library.addGames([toSummary(detail)]);
-      return detail && withGrowth(detail, library.getGame(appId));
+      return detail && withGrowth(detail, library, library.getGame(appId));
     } catch (error) {
       // Offline: the hand-picked games ship with full details.
       const bundled = known && (await bundledDetail(appId));
-      if (bundled) return withGrowth({ ...bundled, ...known }, known);
+      if (bundled) return withGrowth({ ...bundled, ...known }, library, known);
       throw error;
     }
   },
@@ -79,10 +81,12 @@ export const libraryAdapter: GameDataAdapter = {
     });
   },
 
+  radar: async (query) => (await getLibrary()).radar(query),
+
   async status() {
     const [library, { country }] = await Promise.all([getLibrary(), getSettings()]);
     // Nothing was added to the bundled games yet.
-    const untouched = !library.getMeta('collector') && library.listedGames() === 0;
+    const untouched = !library.getMeta('collector') && !library.getMeta('daily') && library.listedGames() === 0;
     return { kind: untouched ? 'seed' : 'library', updatedAt: library.asOf(), games: library.size(), country };
   },
 };

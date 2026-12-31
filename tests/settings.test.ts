@@ -5,9 +5,9 @@ import { isTrusted } from '@/lib/server/settings';
 import { cleanSettings } from '@/lib/settings';
 
 it('accepts only known settings', () => {
-  const good = { country: 'in', collecting: true, speed: 'fast' };
+  const good = { country: 'in', collecting: true, speed: 'fast', dailyGb: 0 };
   expect(cleanSettings(good)).toEqual(good);
-  expect(cleanSettings({ country: '../..', collecting: 'yes', speed: 99, extra: true })).toEqual({});
+  expect(cleanSettings({ country: '../..', collecting: 'yes', speed: 99, dailyGb: 3, extra: true })).toEqual({});
   expect(cleanSettings(null)).toEqual({});
 });
 

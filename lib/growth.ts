@@ -6,6 +6,10 @@ const DAY = 86_400_000;
 /** Snapshots are kept this long. */
 export const HISTORY_DAYS = 30;
 const WINDOW = 7;
+/** Daily snapshots: anything up to a week back. */
+const DAILY_WINDOW = { min: 0, max: WINDOW };
+/** The library reads games less regularly. Under 3 days says too little, over 14 is no longer "this week". */
+export const LIBRARY_WINDOW = { min: 3, max: 14 };
 const NEW_DAYS = 30;
 export const VIRAL_VELOCITY = 5_000;
 const BREAKOUT_RATE = 25;
@@ -52,18 +56,32 @@ export function firstReading(realInstalls: number | null, released: string | nul
   return { ...growth, isBreakout: isBreakout({ ...growth, released }, asOf) };
 }
 
+/** The point nearest to a week before `last`, within the window. The older one wins a tie. */
+function weekBefore(history: readonly HistoryPoint[], last: HistoryPoint, { min, max }: typeof DAILY_WINDOW) {
+  let best: HistoryPoint | null = null;
+  const off = (p: HistoryPoint) => Math.abs(daysBetween(p.date, last.date) - WINDOW);
+  for (const p of history) {
+    const days = daysBetween(p.date, last.date);
+    if (days >= Math.max(min, 1) && days <= max && (!best || off(p) < off(best))) best = p;
+  }
+  return best;
+}
+
 /**
- * Compares the latest point with the oldest one of the past 7 days. With fewer than 7 days of data
- * the weekly numbers are the pace so far, stretched to a week.
+ * Compares the latest point with the one closest to 7 days earlier. When those are not exactly 7 days
+ * apart, the weekly numbers are the pace in between, stretched or shrunk to a week.
  */
 export function growthOf(
   history: readonly HistoryPoint[],
   released: string | null,
   source: 'tracked' | 'demo',
+  window = DAILY_WINDOW,
 ): Growth {
   const last = history.at(-1);
   if (!last) throw new Error('A history needs at least one point');
-  const base = history.find((p) => daysBetween(p.date, last.date) <= WINDOW)!;
+  const earlier = weekBefore(history, last, window);
+  if (!earlier && window.min > 0) return firstReading(last.installs, released, last.date);
+  const base = earlier ?? last;
   const days = daysBetween(base.date, last.date);
   const weekly = days === 0 ? 0 : WINDOW / days;
   // Google sometimes corrects its counter downwards, which is not a loss of players.
@@ -80,6 +98,17 @@ export function growthOf(
     rankChange7d: days > 0 && last.rank !== null && base.rank !== null ? base.rank - last.rank : null,
   };
   return { ...growth, isBreakout: isBreakout({ ...growth, released }, last.date) };
+}
+
+/** This week's downloads compared to the week before: 2 means twice as many. Null while that is unknown. */
+export function accelerationOf(history: readonly HistoryPoint[]): number | null {
+  const last = history.at(-1);
+  const middle = last && weekBefore(history, last, LIBRARY_WINDOW);
+  const first = middle && weekBefore(history, middle, LIBRARY_WINDOW);
+  if (!first) return null;
+  const pace = (from: HistoryPoint, to: HistoryPoint) => (to.installs - from.installs) / daysBetween(from.date, to.date);
+  const before = pace(first, middle);
+  return before > 0 ? round1(Math.max(0, pace(middle, last)) / before) : null;
 }
 
 const GROWTH_KEYS = Object.keys(firstReading(null, null, '2026-01-01')) as (keyof Growth)[];

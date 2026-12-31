@@ -8,7 +8,8 @@ import { InfoTip } from '../ui/InfoTip';
 import { Pill } from '../ui/Pill';
 import { card } from './shared';
 
-const RANGES = [7, 30] as const;
+const RANGES = [7, 30, 90, 365] as const;
+const DAY = 86_400_000;
 const LEFT = 48;
 const RIGHT = 16;
 const TOP = 10;
@@ -40,9 +41,17 @@ interface PlotProps {
   active: number | null;
 }
 
+/** Where each day belongs between the first (0) and the last (1), as readings can be several days apart. */
+function placesOf(points: DailyPoint[]) {
+  const times = points.map((p) => Date.parse(p.date));
+  const [from, to] = [times[0]!, times.at(-1)!];
+  return times.map((t) => (to === from ? 0.5 : (t - from) / (to - from)));
+}
+
 /** One measure on one axis. Two of these share the days, because the two scales have nothing in common. */
 function Plot({ points, value, domain: [low, high], ticks, format, width, height, area, active }: PlotProps) {
-  const x = (i: number) => LEFT + (points.length === 1 ? 0.5 : i / (points.length - 1)) * (width - LEFT - RIGHT);
+  const places = placesOf(points);
+  const x = (i: number) => LEFT + places[i]! * (width - LEFT - RIGHT);
   const y = (v: number) => TOP + (1 - (v - low) / (high - low)) * (height - TOP - BOTTOM);
   const known = points.flatMap((p, i) => {
     const v = value(p);
@@ -50,7 +59,14 @@ function Plot({ points, value, domain: [low, high], ticks, format, width, height
   });
   const line = known.map(({ i, v }, k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
   const base = height - BOTTOM;
-  const every = Math.ceil(points.length / Math.max(2, Math.floor(width / 90)));
+  // Counted from the end, so the latest day is always labelled.
+  const labelled = new Set<number>();
+  let edge = Infinity;
+  for (let i = points.length - 1; i >= 0; i--)
+    if (edge - x(i) >= 80) {
+      labelled.add(i);
+      edge = x(i);
+    }
   const end = known.at(-1);
   const marked = active === null ? end : known.find((k) => k.i === active);
   return (
@@ -62,8 +78,7 @@ function Plot({ points, value, domain: [low, high], ticks, format, width, height
         </g>
       ))}
       {points.map((p, i) =>
-        // Counted from the end, so the latest day is always labelled.
-        (points.length - 1 - i) % every === 0 ? (
+        labelled.has(i) ? (
           <text key={p.date} x={x(i)} y={height - 6} textAnchor={i === points.length - 1 && points.length > 1 ? 'end' : 'middle'} className="fill-current text-[11px]">
             {shortDate(p.date)}
           </text>
@@ -78,7 +93,13 @@ function Plot({ points, value, domain: [low, high], ticks, format, width, height
 }
 
 export function GrowthChart({ history, demo }: { history: HistoryPoint[]; demo: boolean }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]>(history.length > 8 ? 30 : 7);
+  const [range, setRange] = useState<(typeof RANGES)[number]>(() => {
+    const days = history.length ? (Date.parse(history.at(-1)!.date) - Date.parse(history[0]!.date)) / DAY : 0;
+    return days > 8 ? 30 : 7;
+  });
+  const span = history.length ? (Date.parse(history.at(-1)!.date) - Date.parse(history[0]!.date)) / DAY : 0;
+  // A longer range is only offered when it would show more.
+  const ranges = RANGES.filter((r, i) => i < 2 || span > RANGES[i - 1]!);
   const [active, setActive] = useState<number | null>(null);
   const { ref, width } = useWidth();
   const points = dailyPoints(history, range);
@@ -92,7 +113,8 @@ export function GrowthChart({ history, demo }: { history: HistoryPoint[]; demo: 
   const point = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const share = (e.clientX - box.left - LEFT) / (box.width - LEFT - RIGHT);
-    setActive(Math.min(last, Math.max(0, Math.round(share * last))));
+    const off = placesOf(points).map((place) => Math.abs(place - share));
+    setActive(off.indexOf(Math.min(...off)));
   };
   const move = (e: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -106,9 +128,9 @@ export function GrowthChart({ history, demo }: { history: HistoryPoint[]; demo: 
     <div className={card}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Time range" className="flex gap-1.5">
-          {RANGES.map((r) => (
+          {ranges.map((r) => (
             <Pill key={r} active={range === r} onClick={() => { setRange(r); setActive(null); }}>
-              {r}D
+              {r === 365 ? '1Y' : `${r}D`}
             </Pill>
           ))}
         </div>

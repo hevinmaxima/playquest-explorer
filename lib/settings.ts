@@ -31,12 +31,39 @@ export const SPEEDS = [
 ] as const;
 export type Speed = (typeof SPEEDS)[number]['id'];
 
+/** How much collecting may download in a day, in gigabytes. */
+export const DAILY_LIMITS = [
+  { id: 2, label: '2 GB' },
+  { id: 5, label: '5 GB' },
+  { id: 10, label: '10 GB' },
+  { id: 0, label: 'No limit' },
+] as const;
+export type DailyLimit = (typeof DAILY_LIMITS)[number]['id'];
+export const GB = 1e9;
+
 export interface Settings {
   /** Two-letter store country. */
   country: string;
   /** Whether the collector should be running. Survives a restart, so collecting carries on. */
   collecting: boolean;
   speed: Speed;
+  /** 0 means no limit. */
+  dailyGb: DailyLimit;
+}
+
+export interface ListStatus {
+  /** Finished passes. New apps can be told apart from the second one on. */
+  completed: number;
+  /** When the next pass is due; null while one is under way or none was ever finished. */
+  nextAt: number | null;
+  /** Files read in the present pass. */
+  read: number;
+  of: number;
+  restarts: number;
+  /** New apps found so far. */
+  found: number;
+  /** The present pass may go beyond the daily limit. */
+  free: boolean;
 }
 
 export interface AppStatus {
@@ -51,6 +78,10 @@ export interface AppStatus {
   storeSize: number;
   asOf: string;
   collector: (CollectorStatus & { running: boolean }) | null;
+  /** What collecting downloaded today, in bytes. */
+  usedToday: number;
+  /** Progress through Google's full list, which is how new apps are found. Null without a library. */
+  list: ListStatus | null;
   /** Set when the collector stopped by itself because of a problem. */
   collectorFailed: boolean;
   /** The latest list that was imported, or is being imported. */
@@ -59,8 +90,8 @@ export interface AppStatus {
 
 /** Measured in December 2026 from a random sample of 1,100 store pages. */
 export const GAMES_IN_STORE = 540_000;
-/** Average download for one store page, used to show how much data collecting has used. */
-export const MB_PER_PAGE = 0.2;
+/** What one pass through Google's full list downloads: about 90,000 files of 210 KB. */
+export const LIST_GB = 19;
 
 /** Keeps only recognised values, so neither a request nor an edited file can cause trouble. */
 export function cleanSettings(input: unknown): Partial<Settings> {
@@ -71,5 +102,7 @@ export function cleanSettings(input: unknown): Partial<Settings> {
   if (typeof raw.collecting === 'boolean') clean.collecting = raw.collecting;
   const speed = SPEEDS.find((s) => s.id === raw.speed);
   if (speed) clean.speed = speed.id;
+  const limit = DAILY_LIMITS.find((l) => l.id === raw.dailyGb);
+  if (limit) clean.dailyGb = limit.id;
   return clean;
 }

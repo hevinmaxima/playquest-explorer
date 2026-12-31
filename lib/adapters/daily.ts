@@ -2,12 +2,13 @@ import { demoHistory } from '../demo';
 import { filterGames, sortGames } from '../filters';
 import { joinGrowth, restoreGame } from '../growth';
 import { queryGames } from '../query';
+import { radarOf } from '../radar';
 import { seedGames, type SeedFile } from '../seed';
 import { bundledDetail, readBundled, shared } from '../server/store';
 import { relatedGames } from '../similar';
-import { historyOf, parseSnapshots, type CatalogFile } from '../snapshots';
+import { HISTORY_MONTHS, historyOf, type CatalogFile } from '../snapshots';
 import type { Game, GameDetail, HistoryPoint } from '../types';
-import { readFresh } from './files';
+import { readFresh, readHistory } from './files';
 import { readGoogle } from './google';
 import { inspectGame } from './inspect';
 import type { GameDataAdapter } from './types';
@@ -48,8 +49,8 @@ const current = async () =>
 
 async function historyFor(catalog: Catalog, game: Game): Promise<HistoryPoint[]> {
   if (game.growthSource === 'demo') return demoHistory(game, game.growthAsOf ?? catalog.asOf);
-  const snapshots = await readFresh(['data', 'snapshots.json'], parseSnapshots);
-  return snapshots?.country === catalog.country ? historyOf(snapshots, game.appId) : [];
+  const snapshots = await readHistory(catalog.country, HISTORY_MONTHS);
+  return snapshots ? historyOf(snapshots, game.appId) : [];
 }
 
 export const dailyAdapter: GameDataAdapter = {
@@ -97,6 +98,12 @@ export const dailyAdapter: GameDataAdapter = {
       detail: () => bundledDetail(appId),
       find: (id) => games.get(id) ?? null,
     });
+  },
+
+  async radar(query) {
+    const { games, asOf, country } = await current();
+    const snapshots = await readHistory(country, 2);
+    return radarOf(games.values(), query, asOf, (appId) => (snapshots ? historyOf(snapshots, appId) : []));
   },
 
   async status() {

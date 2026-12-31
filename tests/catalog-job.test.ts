@@ -44,6 +44,12 @@ it('measures growth over several days and keeps the files in step', async () => 
   expect(catalog.games[0]).not.toHaveProperty('installHistory');
 });
 
+it('hands back older days as well, so that no month is cut short', async () => {
+  let snapshots: Snapshots | null = null;
+  for (let i = 0; i < 45; i += 4) snapshots = (await runCatalogJob({ ...base, snapshots, now: () => new Date(start + i * day) })).snapshots;
+  expect(snapshots!.days).toHaveLength(12);
+});
+
 it('starts over for another country', async () => {
   const { snapshots } = await runCatalogJob({ ...base, now: () => new Date(start) });
   const other = await runCatalogJob({ ...base, locale: { lang: 'en', country: 'in' }, snapshots, now: () => new Date(start + day) });

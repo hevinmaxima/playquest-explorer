@@ -95,7 +95,7 @@ export function VelocityPill({ game: g }: { game: Game }) {
 }
 
 export function GrowthText({ game: g }: { game: Game }) {
-  if (g.growthSource === 'none') return <span className="text-muted">Not tracked</span>;
+  if (g.growthSource === 'none') return <span className="text-muted">Not known yet</span>;
   if (g.growthWindowDays === 0) return <span className="text-muted">Since today</span>;
   return (
     <span className="inline-flex items-center gap-2 text-xs">

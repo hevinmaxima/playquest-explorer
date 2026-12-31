@@ -5,6 +5,7 @@ import { fetchApp } from '../gplay';
 import { toGame } from '../normalize';
 import { mapPool } from '../pool';
 import { queryGames } from '../query';
+import { radarOf } from '../radar';
 import { shared } from '../server/store';
 import { relatedGames } from '../similar';
 import type { Game } from '../types';
@@ -101,6 +102,10 @@ export const chartsAdapter: GameDataAdapter = {
   async inspect(appId) {
     const { games } = await current();
     return inspectGame(country, appId, { game: games.get(appId) ?? null, detail: async () => null, find: (id) => games.get(id) ?? null });
+  },
+  async radar(query) {
+    const load = await current();
+    return radarOf(load.games.values(), query, new Date(load.startedAt).toISOString(), () => []);
   },
   async status() {
     const load = await current();

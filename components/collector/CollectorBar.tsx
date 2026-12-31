@@ -4,7 +4,7 @@ import { DatabaseZap, Pause, Play } from 'lucide-react';
 import { useState } from 'react';
 import { formatNumber, formatRough } from '@/lib/format';
 import type { CollectorStatus } from '@/lib/library/collector';
-import { MB_PER_PAGE } from '@/lib/settings';
+import { GB, type Settings } from '@/lib/settings';
 import { useExplorer } from '../explorer/ExplorerContext';
 import { InfoTip } from '../ui/InfoTip';
 import { primaryButton, secondaryButton } from '../ui/Message';
@@ -13,6 +13,14 @@ function phaseText(c: CollectorStatus): string {
   switch (c.phase) {
     case 'starting':
       return 'Getting ready…';
+    case 'watching':
+      return 'Reading new games again to see which ones take off.';
+    case 'listing':
+      return 'Going through Google’s full list to spot apps that were added.';
+    case 'fresh':
+      return 'Opening apps that are new on Google’s list.';
+    case 'resting':
+      return 'Today’s download limit is used up. Collecting carries on after midnight.';
     case 'sampling':
       return 'Reading a random sample to work out how many games exist.';
     case 'following':
@@ -28,10 +36,8 @@ function phaseText(c: CollectorStatus): string {
   }
 }
 
-const dataUsed = (pages: number) => {
-  const mb = pages * MB_PER_PAGE;
-  return mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`;
-};
+const size = (bytes: number) => (bytes < GB ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / GB).toFixed(1)} GB`);
+const usedToday = (bytes: number, { dailyGb }: Settings) => `${size(bytes)}${dailyGb ? ` of ${dailyGb} GB` : ''} used today`;
 
 /** Shows how much of the store the library covers, and starts or pauses collecting. */
 export function CollectorBar() {
@@ -90,14 +96,16 @@ export function CollectorBar() {
               <>
                 {phaseText(collector)}{' '}
                 <span className="tabular-nums">
-                  Since it started: {formatNumber(collector.pages)} pages read ({formatNumber(collector.perMinute)} a minute), {formatNumber(collector.added)} new games found, about{' '}
-                  {dataUsed(collector.pages)} downloaded.
+                  Since it started: {formatNumber(collector.pages)} pages read ({formatNumber(collector.perMinute)} a minute), {formatNumber(collector.added)} new games found.{' '}
+                  {usedToday(app.usedToday, settings)}.
                 </span>
               </>
             ) : settings.collecting && collector?.phase === 'done' ? (
               'Every page on the list has been read. PlayQuest checks for new games every few hours while it is open.'
             ) : (
-              'Collecting checks every game on Google Play and finds new ones, popular games first. Most games with 10K+ downloads take about half a day and 50 to 80 GB; every last one takes 4 to 6 days and about 750 GB. Pause at any time; it carries on where it stopped.'
+              `Collecting finds new games, follows the ones that take off, and fills your library, popular games first. It downloads ${
+                settings.dailyGb ? `up to ${settings.dailyGb} GB a day` : 'as much as it can'
+              }, which you can change in the settings. Reading every last page would be about 750 GB. Pause at any time; it carries on where it stopped.`
             )}
           </p>
           {(failed || app.collectorFailed) && (

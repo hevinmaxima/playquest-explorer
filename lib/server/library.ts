@@ -1,7 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { readFresh, readHistory } from '../adapters/files';
 import { Library } from '../library/library';
 import { seedGames, type SeedFile } from '../seed';
+import { HISTORY_MONTHS, type CatalogFile } from '../snapshots';
 import { getSettings } from './settings';
 import { home, readBundled, shared } from './store';
 
@@ -34,6 +36,21 @@ async function openLibrary(country: string): Promise<Library> {
   return library;
 }
 
+const merged = shared('merged-daily', () => new Map<string, CatalogFile>());
+
+/** Takes over the daily job's measurements after a new file arrived, usually with `git pull`. */
+async function mergeDaily(country: string, library: Library) {
+  const file = await readFresh(['public', 'data', 'games.json'], (text) => JSON.parse(text) as CatalogFile);
+  if (!file || merged.get(country) === file || file.country !== country || !Array.isArray(file.games)) return;
+  merged.set(country, file);
+  try {
+    library.mergeDaily(file, (await readHistory(country, HISTORY_MONTHS))?.days ?? []);
+  } catch (error) {
+    // The library works without it; the next file gets another chance.
+    console.error('Cannot use the daily file:', error);
+  }
+}
+
 export async function getLibrary(country?: string): Promise<Library> {
   const key = country ?? (await getSettings()).country;
   let library = open.get(key);
@@ -42,5 +59,6 @@ export async function getLibrary(country?: string): Promise<Library> {
     open.set(key, library);
     library.catch(() => open.delete(key));
   }
+  await mergeDaily(key, await library);
   return library;
 }

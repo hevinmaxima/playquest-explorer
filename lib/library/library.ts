@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import {
   activeChips,
@@ -13,11 +14,16 @@ import {
   type PriceScale,
 } from '../filters.ts';
 import { withDemoGrowth } from '../demo.ts';
-import { restoreGame } from '../growth.ts';
+import { growthOf, LIBRARY_WINDOW, restoreGame } from '../growth.ts';
 import { monetizationTierOf } from '../monetization.ts';
 import { PAGE_SIZE, type QueryResult } from '../query.ts';
-import { GENRES, MONETIZATION_TIERS, type Game, type Genre } from '../types.ts';
+import {
+  firstDay, marketOf, MEASURED_DAYS, RADAR_ROWS, SAMPLE_WINDOW, toRow, type Radar, type RadarQuery,
+} from '../radar.ts';
+import type { CatalogFile, Snapshots } from '../snapshots.ts';
+import { GENRES, MONETIZATION_TIERS, type Game, type Genre, type HistoryPoint } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
+import { DAILY_PLACES, nextCheck, WATCH_DAYS } from './watch.ts';
 import { orderOf, whereOf } from './where.ts';
 
 // Looked up at run time, so bundlers do not try to resolve this built-in module.
@@ -25,10 +31,11 @@ const { DatabaseSync: Database } = process.getBuiltinModule('node:sqlite');
 
 /**
  * Order in which pages are read, highest first. `listed` games with 10K+ downloads come before links,
- * smaller ones after. `other` marks apps that a list calls something else than a game.
+ * smaller ones after. `other` marks apps that a list calls something else than a game. `fresh` is an app
+ * that was not on Google's list the time before.
  */
 export const PRIORITY = {
-  asked: 3, sample: 2, listed: 0.9, linked: 0.8, listedSmall: 0.75, known: 0.7, refresh: 0.45, other: 0.01,
+  asked: 3, fresh: 2.2, sample: 2, listed: 0.9, linked: 0.8, listedSmall: 0.75, known: 0.7, refresh: 0.45, other: 0.01,
 } as const;
 
 const bonus = (installs: number) => Math.log10(installs + 1) / 200;
@@ -54,13 +61,22 @@ CREATE TABLE IF NOT EXISTS games (
   sampled INT NOT NULL DEFAULT 0, checkedAt INT, title TEXT, developerText TEXT, text TEXT,
   listed INT NOT NULL DEFAULT 0,
   installsGained7d REAL NOT NULL DEFAULT 0, growthRate7d REAL NOT NULL DEFAULT 0, rankChange7d INT, launchVelocity REAL,
-  tier INT NOT NULL DEFAULT 0
+  tier INT NOT NULL DEFAULT 0, measuredOn INT
 );
 -- Kept apart so that filtering never has to read past the bulky part.
 CREATE TABLE IF NOT EXISTS cards (appId TEXT PRIMARY KEY, json TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS others (appId TEXT PRIMARY KEY, checkedAt INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS queue (appId TEXT PRIMARY KEY, priority REAL, sampled INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+-- What was measured on each day (days since 1970). A rank of 0 means that no chart was looked at.
+CREATE TABLE IF NOT EXISTS readings (
+  appId TEXT, day INT, installs INT, ratings INT, rating REAL, rank INT, PRIMARY KEY (appId, day)
+) WITHOUT ROWID;
+-- New games, and when to read them again. Speed is in downloads per day.
+CREATE TABLE IF NOT EXISTS watch (appId TEXT PRIMARY KEY, foundAt INT, dueAt INT, speed REAL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS watch_speed ON watch (speed DESC, dueAt);
+-- Every app that was ever on Google's list, as a number made from its id to save space.
+CREATE TABLE IF NOT EXISTS seen (id INTEGER PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS queue_priority ON queue (priority DESC);
 CREATE INDEX IF NOT EXISTS games_popularity ON games (popularity DESC, ratingCount DESC, appId);
 CREATE INDEX IF NOT EXISTS games_genre ON games (genre, popularity DESC);
@@ -77,7 +93,7 @@ const COLUMNS = [
   'appId', 'genre', 'developer', 'rating', 'ratingCount', 'installs', 'price', 'onSale', 'hasAds', 'hasIap', 'playPass',
   'offline', 'multiplayer', 'controller', 'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'weighted',
   'popularity', 'sampled', 'checkedAt', 'title', 'developerText', 'text', 'listed', 'installsGained7d', 'growthRate7d',
-  'rankChange7d', 'launchVelocity', 'tier',
+  'rankChange7d', 'launchVelocity', 'tier', 'measuredOn',
 ];
 const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})
   ON CONFLICT (appId) DO UPDATE SET ${COLUMNS.slice(1)
@@ -86,6 +102,11 @@ const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.ma
 
 const day = (iso: string | null) => (iso ? Math.floor(Date.parse(iso) / DAY) : null);
 const bit = (b: boolean) => (b ? 1 : 0);
+const dayOf = (time: number) => Math.floor(time / DAY);
+const dateOf = (dayNumber: number) => new Date(dayNumber * DAY).toISOString().slice(0, 10);
+/** 52 bits, which fits a JavaScript number. Two of five million ids colliding is very unlikely. */
+const idNumber = (appId: string) => parseInt(createHash('sha1').update(appId).digest('hex').slice(0, 13), 16);
+const NOT_LOOKED = 0;
 /** Stored as a number, so the order of MONETIZATION_TIERS must not change. */
 const tierNumber = (g: Parameters<typeof monetizationTierOf>[0]) => MONETIZATION_TIERS.indexOf(monetizationTierOf(g));
 
@@ -104,7 +125,9 @@ export class Library {
     this.db.exec(`UPDATE queue SET priority = ${PRIORITY.known} WHERE priority = 0.95`);
     this.db.exec('CREATE INDEX IF NOT EXISTS games_listed ON games (listed) WHERE listed = 1');
     if (!columns.some((c) => c.name === 'tier')) this.addGrowthColumns();
+    if (!columns.some((c) => c.name === 'measuredOn')) this.addReadings();
     this.db.exec(`
+      CREATE INDEX IF NOT EXISTS games_released ON games (released DESC) WHERE released IS NOT NULL;
       CREATE INDEX IF NOT EXISTS games_growing ON games (installsGained7d DESC) WHERE installsGained7d > 0;
       CREATE INDEX IF NOT EXISTS games_tier ON games (tier, popularity DESC);
     `);
@@ -137,6 +160,23 @@ export class Library {
     });
   }
 
+  /** For libraries made before readings were kept. What is already known becomes the first reading. */
+  private addReadings() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'measuredOn'").get()) return;
+      this.db.exec(`
+        ALTER TABLE games ADD COLUMN measuredOn INT;
+        INSERT OR IGNORE INTO readings
+          SELECT appId, checkedAt / ${DAY}, json ->> 'realInstalls', json ->> 'ratingCount', json ->> 'rating', ${NOT_LOOKED}
+          FROM games JOIN cards USING (appId)
+          WHERE listed = 0 AND json ->> 'realInstalls' IS NOT NULL AND NOT coalesce(json ->> 'demoInstalls', 0);
+      `);
+      this.db
+        .prepare('INSERT OR IGNORE INTO watch SELECT appId, checkedAt, checkedAt, coalesce(launchVelocity, 0) FROM games WHERE listed = 0 AND released >= ?')
+        .run(dayOf(Date.now()) - WATCH_DAYS);
+    });
+  }
+
   close() {
     this.statements.clear();
     this.db.close();
@@ -161,14 +201,20 @@ export class Library {
     return this.prepare(sql).run(...params);
   }
 
+  private inTransaction = false;
+  /** All or nothing. Inside another transaction, the work simply becomes part of it. */
   transaction(work: () => void) {
+    if (this.inTransaction) return work();
     this.db.exec('BEGIN IMMEDIATE');
+    this.inTransaction = true;
     try {
       work();
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
+    } finally {
+      this.inTransaction = false;
     }
   }
 
@@ -192,16 +238,120 @@ export class Library {
       bit(g.editorsChoice), day(g.released), day(g.updated), g.sizeMb, g.contentRating, weightedRating(g),
       popularityOf(g), bit(sampled), checkedAt, normalizeText(g.title), normalizeText(g.developer), searchText(g),
       bit(!!g.listedOn), g.installsGained7d, g.growthRate7d, g.rankChange7d, g.launchVelocity, tierNumber(g),
+      g.growthSource === 'tracked' ? day(g.growthAsOf) : null,
     );
     this.run('INSERT OR REPLACE INTO cards VALUES (?, ?)', g.appId, JSON.stringify(g));
   }
 
   addGames(games: Game[], checkedAt = Date.now()) {
-    if (games.length) this.transaction(() => games.forEach((g) => this.putGame(this.keepDemo(g, checkedAt), checkedAt, false)));
+    if (games.length) this.transaction(() => games.forEach((g) => this.putPage(g, checkedAt, false)));
   }
 
-  /** A store page has no history. Games that ship with demo growth keep it, based on the new facts. */
-  private keepDemo(g: Game, now: number): Game {
+  /* ---------- Readings ---------- */
+
+  /** Saves a game as its store page was read at `now`, together with the reading and what follows from it. */
+  private putPage(g: Game, now: number, sampled: boolean) {
+    const real = g.growthSource === 'none' && !g.listedOn && !g.demoInstalls && g.realInstalls !== null;
+    if (real) this.record(g.appId, dayOf(now), [g.realInstalls!, g.ratingCount, g.rating, NOT_LOOKED]);
+    this.putGame(this.withGrowth(g, now), now, sampled);
+    if (real) this.watch(g, now);
+  }
+
+  /** Counters only go up, and a chart rank is never lost to a reading that did not look at the charts. */
+  private record(appId: string, dayNumber: number, [installs, ratings, rating, rank]: [number, number, number | null, number | null]) {
+    this.run(
+      `INSERT INTO readings VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (appId, day) DO UPDATE SET
+         installs = max(installs, excluded.installs), ratings = max(ratings, excluded.ratings), rating = excluded.rating,
+         rank = CASE WHEN excluded.rank = ${NOT_LOOKED} THEN rank ELSE excluded.rank END`,
+      appId, dayNumber, installs, ratings, rating, rank,
+    );
+  }
+
+  /** Every reading of a game, oldest first. Between two looks at the charts, the last rank still stands. */
+  history(appId: string): HistoryPoint[] {
+    const rows = this.all<Omit<HistoryPoint, 'date'> & { day: number }>(
+      'SELECT day, installs, ratings, rating, rank FROM readings WHERE appId = ? ORDER BY day', appId,
+    );
+    let seen = { rank: null as number | null, day: -Infinity };
+    return rows.map(({ day: d, installs, ratings, rating, rank }) => {
+      if (rank !== NOT_LOOKED) seen = { rank, day: d };
+      return { date: dateOf(d), installs, ratings, rating, rank: d - seen.day <= 7 ? seen.rank : null };
+    });
+  }
+
+  pruneReadings(now: number) {
+    this.run('DELETE FROM readings WHERE day < ?', dayOf(now) - 365);
+  }
+
+  private watch(g: Game, now: number) {
+    const known = this.one<{ foundAt: number }>('SELECT foundAt FROM watch WHERE appId = ?', g.appId);
+    const foundAt = known?.foundAt ?? now;
+    const next = nextCheck({ game: g, history: this.history(g.appId), foundAt, now });
+    if (!next) {
+      if (known) this.run('DELETE FROM watch WHERE appId = ?', g.appId);
+      return;
+    }
+    if (next.speed > 0) {
+      const faster = this.one<{ n: number }>('SELECT count(*) n FROM watch WHERE speed > ? AND appId <> ?', next.speed, g.appId)!.n;
+      if (faster >= DAILY_PLACES) next.dueAt = now + 7 * DAY;
+    }
+    this.run('INSERT OR REPLACE INTO watch VALUES (?, ?, ?, ?)', g.appId, foundAt, next.dueAt, next.speed);
+  }
+
+  /** New games that should be read again by now, fastest growing first. */
+  dueWatched = (now: number, limit: number) =>
+    this.all<{ appId: string }>('SELECT appId FROM watch WHERE dueAt <= ? ORDER BY speed DESC, dueAt LIMIT ?', now, limit).map((r) => r.appId);
+
+  postpone(appId: string, until: number) {
+    this.run('UPDATE watch SET dueAt = max(dueAt, ?) WHERE appId = ?', until, appId);
+  }
+
+  /** Notes the ids and returns those that were never seen before. */
+  markSeen(appIds: string[]): string[] {
+    const fresh: string[] = [];
+    this.transaction(() => {
+      for (const id of appIds) if (this.run('INSERT OR IGNORE INTO seen VALUES (?)', idNumber(id)).changes) fresh.push(id);
+    });
+    return fresh;
+  }
+
+  /**
+   * Takes over what the daily job measured. Where this computer read a page later, its facts stay. A file
+   * that is not newer than the last one changes nothing.
+   */
+  mergeDaily(file: CatalogFile, days: Snapshots['days']) {
+    const last = this.getMeta<string>('daily');
+    if (last !== null && last >= file.lastUpdatedAt) return;
+    const readAt = Date.parse(file.lastUpdatedAt);
+    this.transaction(() => {
+      for (const { date, games } of days) {
+        if (last !== null && date < last.slice(0, 10)) continue;
+        for (const [appId, reading] of Object.entries(games)) this.record(appId, day(date)!, reading);
+      }
+      for (const game of file.games) {
+        const known = this.one<{ checkedAt: number; listed: number }>('SELECT checkedAt, listed FROM games WHERE appId = ?', game.appId);
+        const newer = known && !known.listed && known.checkedAt > readAt ? this.getGame(game.appId) : null;
+        const facts = newer ?? game;
+        const checkedAt = newer ? known!.checkedAt : readAt;
+        this.putGame(this.withGrowth(facts, checkedAt), checkedAt, false);
+        this.watch(facts, checkedAt);
+      }
+      this.setMeta('daily', file.lastUpdatedAt);
+      if (this.asOf() < file.lastUpdatedAt) this.setMeta('asOf', file.lastUpdatedAt);
+    });
+  }
+
+  /**
+   * Growth from our own readings. Without enough of them, games that ship with demo growth keep that,
+   * based on the new facts, and all others have none.
+   */
+  private withGrowth(g: Game, now: number): Game {
+    const history = this.history(g.appId);
+    if (history.length) {
+      const growth = growthOf(history, g.released, 'tracked', LIBRARY_WINDOW);
+      if (growth.growthSource === 'tracked') return { ...g, ...growth };
+      if (g.growthSource === 'tracked') return { ...g, ...growth };
+    }
     if (g.growthSource !== 'none') return g;
     const row = this.one<{ json: string }>('SELECT json FROM cards WHERE appId = ?', g.appId);
     const wasDemo = !!row && (JSON.parse(row.json) as Game).growthSource === 'demo';
@@ -259,7 +409,7 @@ export class Library {
         this.run('DELETE FROM queue WHERE appId = ?', appId);
         if (game) {
           if (!this.one('SELECT 1 FROM games WHERE appId = ?', appId)) added++;
-          this.putGame(this.keepDemo(game, now), now, queued?.sampled === 1);
+          this.putPage(game, now, queued?.sampled === 1);
           this.run('DELETE FROM others WHERE appId = ?', appId);
           // Links from popular pages tend to lead to popular games.
           for (const link of links) this.enqueueOne(link, PRIORITY.linked + bonus(game.installs), false);
@@ -267,6 +417,8 @@ export class Library {
           this.run('INSERT OR REPLACE INTO others VALUES (?, ?)', appId, now);
           this.run('DELETE FROM games WHERE appId = ?', appId);
           this.run('DELETE FROM cards WHERE appId = ?', appId);
+          this.run('DELETE FROM watch WHERE appId = ?', appId);
+          this.run('DELETE FROM readings WHERE appId = ?', appId);
         }
       }
       this.setMeta('asOf', new Date(now).toISOString());
@@ -440,6 +592,40 @@ export class Library {
     const sample = this.getMeta<{ files: number; of: number }>('sample');
     if (!sample || sampledHits < 15 || this.sampleLeft() > 0) return null;
     return Math.max(found, Math.round((sampledHits / sample.files) * sample.of));
+  }
+
+  /* ---------- Fresh Radar ---------- */
+
+  /** The same as radarOf() in lib/radar.ts, with estimates on top. */
+  radar({ days, genre }: RadarQuery): Radar {
+    const asOf = this.asOf();
+    const where = `released >= ?${genre ? ' AND genre = ?' : ''}`;
+    const params = [firstDay(days, asOf), ...(genre ? [genre] : [])];
+    const rows = this.all<{ appId: string }>(
+      `SELECT appId FROM games WHERE ${where}
+       ORDER BY CASE WHEN measuredOn >= ? THEN installsGained7d / 7.0 ELSE coalesce(launchVelocity, 0) END DESC, ratingCount DESC, appId
+       LIMIT ${RADAR_ROWS}`,
+      ...params, dayOf(Date.parse(asOf)) - MEASURED_DAYS,
+    ).flatMap(({ appId }) => {
+      const game = this.getGame(appId, asOf);
+      return game ? [toRow(game, this.history(appId))] : [];
+    });
+    const total = this.one<{ n: number }>(`SELECT count(*) n FROM games WHERE ${where}`, ...params)!.n;
+    return { rows, total, asOf, market: this.market() };
+  }
+
+  private market(): Radar['market'] {
+    const sample = this.getMeta<{ files: number; of: number; at?: number }>('sample');
+    if (!sample || this.sampleLeft() > 0) return null;
+    // The first version did not note when it took its sample.
+    const at = sample.at ?? this.one<{ at: number | null }>('SELECT min(checkedAt) at FROM games WHERE sampled = 1')!.at;
+    if (at === null) return null;
+    const counts = this.all<{ genre: Genre; games: number; reached: number }>(
+      `SELECT genre, count(*) games, sum(installs >= 1000) reached FROM games
+       WHERE sampled = 1 AND released BETWEEN ? AND ? GROUP BY genre`,
+      dayOf(at) - SAMPLE_WINDOW.from, dayOf(at) - SAMPLE_WINDOW.to,
+    );
+    return { rows: marketOf(counts, sample.of / sample.files), sampledAt: new Date(at).toISOString() };
   }
 
   /** Every match, one at a time, for exports of any length. */

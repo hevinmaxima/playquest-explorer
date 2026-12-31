@@ -9,6 +9,7 @@ export async function getSettings(): Promise<Settings> {
     country: 'us',
     collecting: false,
     speed: 'normal',
+    dailyGb: 5,
     ...cleanSettings({ country: process.env.PLAY_COUNTRY?.toLowerCase() }),
     ...(isEditable() ? cleanSettings(await readJson(FILE)) : {}),
   };

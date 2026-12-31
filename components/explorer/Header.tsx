@@ -1,24 +1,58 @@
 'use client';
 
-import { Bookmark, Compass } from 'lucide-react';
+import { Bookmark, Compass, LayoutGrid, Radar } from 'lucide-react';
 import clsx from 'clsx';
 import { SearchBox } from '../filters/SearchBox';
 import { useExplorer } from './ExplorerContext';
+import type { Section } from './location';
 import { FreshnessBadge } from './FreshnessBadge';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ThemeToggle } from './ThemeToggle';
 
+const PAGES: { id: Section; href: string; label: string; icon: typeof Radar }[] = [
+  { id: 'explore', href: '/', label: 'Explore', icon: LayoutGrid },
+  { id: 'radar', href: '/radar', label: 'Fresh Radar', icon: Radar },
+];
+
+function Pages() {
+  const { section, actions } = useExplorer();
+  return (
+    <nav aria-label="Pages" className="flex gap-1">
+      {PAGES.map(({ id, href, label, icon: Icon }) => (
+        <a
+          key={id}
+          href={href}
+          aria-current={section === id ? 'page' : undefined}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            if (section !== id) actions.showSection(id);
+          }}
+          className={clsx(
+            'inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors',
+            section === id ? 'bg-accent-soft text-accent' : 'hover:bg-raised',
+          )}
+        >
+          <Icon aria-hidden className="size-4" />
+          <span className="max-lg:sr-only">{label}</span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function Header() {
-  const { filters, saved, actions } = useExplorer();
+  const { filters, saved, section, actions } = useExplorer();
   return (
     <header className="sticky top-0 z-30 border-b bg-surface">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6 md:h-16 md:flex-nowrap md:gap-x-6 md:py-0">
         <div className="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
           <Compass aria-hidden className="size-6 text-accent" />
-          <h1>
+          <h1 className="max-sm:sr-only">
             PlayQuest <span className="font-medium text-muted max-sm:sr-only">Explorer</span>
           </h1>
         </div>
+        <Pages />
         <div className="order-last w-full md:order-none md:max-w-2xl md:flex-1">
           <SearchBox />
         </div>
@@ -26,11 +60,11 @@ export function Header() {
           <FreshnessBadge />
           <button
             type="button"
-            aria-pressed={filters.savedOnly}
-            onClick={() => actions.setFilters({ savedOnly: !filters.savedOnly })}
+            aria-pressed={section === 'explore' && filters.savedOnly}
+            onClick={() => actions.setFilters({ savedOnly: section === 'radar' || !filters.savedOnly })}
             className={clsx(
               'inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors',
-              filters.savedOnly ? 'bg-accent text-accent-ink' : 'hover:bg-raised',
+              section === 'explore' && filters.savedOnly ? 'bg-accent text-accent-ink' : 'hover:bg-raised',
             )}
           >
             <Bookmark aria-hidden className="size-4" />

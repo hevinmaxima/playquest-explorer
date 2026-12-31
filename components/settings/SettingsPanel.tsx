@@ -6,7 +6,7 @@ import { Dialog } from 'radix-ui';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '@/lib/format';
 import { playStoreService } from '@/lib/playStoreService';
-import { COUNTRIES, SPEEDS, type AppStatus, type Settings } from '@/lib/settings';
+import { COUNTRIES, DAILY_LIMITS, SPEEDS, type AppStatus, type Settings } from '@/lib/settings';
 import { useExplorer } from '../explorer/ExplorerContext';
 import { ChoicePills } from '../filters/controls';
 import { iconButton, secondaryButton } from '../ui/Message';
@@ -117,6 +117,17 @@ function Panel({ app, onStopped }: { app: AppStatus; onStopped: () => void }) {
         hint="Faster uses more of your internet connection, and Google is more likely to ask for a break."
       >
         <ChoicePills label="Collecting speed" value={settings.speed} options={SPEEDS} onChange={(speed) => change({ speed })} />
+      </Row>
+      <Row
+        title="Daily download limit"
+        hint="The most that collecting may download in a day. New games that take off come first, so a low limit still keeps up with them. Games you open yourself do not count."
+      >
+        <ChoicePills
+          label="Daily download limit"
+          value={String(settings.dailyGb)}
+          options={DAILY_LIMITS.map((l) => ({ id: String(l.id), label: l.label }))}
+          onChange={(id) => change({ dailyGb: DAILY_LIMITS.find((l) => String(l.id) === id)!.id })}
+        />
       </Row>
       <Row title="Close PlayQuest" hint="It runs quietly in the background until you shut it down or restart the computer.">
         <button

@@ -4,11 +4,12 @@ import { createContext, use, useMemo, type ReactNode } from 'react';
 import { DEFAULT_FILTERS, type Filters, type PriceScale, type SortId } from '@/lib/filters';
 import { playStoreService } from '@/lib/playStoreService';
 import type { QuerySummary } from '@/lib/query';
+import { RADAR_DAYS, type RadarQuery } from '@/lib/radar';
 import type { AppStatus, Settings } from '@/lib/settings';
-import type { Game } from '@/lib/types';
+import { GENRES, type Game } from '@/lib/types';
 import { parseState, serializeState, type ExplorerState, type ViewMode } from '@/lib/url-state';
 import type { Crumb } from '@/lib/trail';
-import { navigate, openAppIdIn, useUrlPath, useUrlQuery } from './location';
+import { addressOf, currentSection, navigate, openAppIdIn, useSection, useUrlPath, useUrlQuery, type Section } from './location';
 import { extendTrail, leaveTrail } from './useTrail';
 import { useAppStatus } from './useAppStatus';
 import { useGames } from './useGames';
@@ -30,7 +31,10 @@ interface ExplorerValue extends ExplorerState {
   saved: ReadonlySet<string>;
   prices: PriceScale;
   app: AppStatus | null;
-  changeSettings: (change: Partial<Settings>) => Promise<void>;
+  /** Which page is shown, also while a game is open on top of it. */
+  section: Section;
+  radarQuery: RadarQuery;
+  changeSettings: (change: Partial<Settings> & { freeList?: boolean }) => Promise<void>;
   importList: (file: File) => Promise<void>;
   openAppId: string | null;
   gameHref: (appId: string) => string;
@@ -48,12 +52,31 @@ export function useExplorer() {
 /* The URL is the single source of truth. Actions read it at call time, so quick successive
    changes never overwrite each other. */
 
-const readUrl = () => parseState(new URLSearchParams(window.location.search));
+const queryOf = (address: string) => address.split('?')[1] ?? '';
+/** Fresh Radar has its own address, so the explorer's state is where it was left. */
+const exploreQuery = () => (window.location.pathname === '/radar' ? queryOf(addressOf('explore')) : window.location.search);
+const readUrl = () => parseState(new URLSearchParams(exploreQuery()));
 const withQuery = (path: string, query: string) => (query ? `${path}?${query}` : path);
 
 function replaceState(patch: Partial<ExplorerState>) {
   const query = serializeState({ ...readUrl(), ...patch });
-  navigate('replace', withQuery(window.location.pathname, query));
+  // Searching from Fresh Radar leads to the explorer, and Back returns.
+  if (window.location.pathname === '/radar') navigate('push', withQuery('/', query));
+  else navigate('replace', withQuery(window.location.pathname, query));
+}
+
+function readRadar(query: string): RadarQuery {
+  const params = new URLSearchParams(query);
+  return {
+    days: RADAR_DAYS.find((d) => String(d) === params.get('days')) ?? 30,
+    genre: GENRES.find((g) => g.id.toLowerCase() === params.get('genre'))?.id ?? null,
+  };
+}
+function writeRadar({ days, genre }: RadarQuery) {
+  const params = new URLSearchParams();
+  if (days !== 30) params.set('days', String(days));
+  if (genre) params.set('genre', genre.toLowerCase());
+  return params.toString();
 }
 
 const actions = {
@@ -72,7 +95,14 @@ const actions = {
   /** Every step of the trail is a history entry, so this is the same as the browser's Back button. */
   previousGame: () => window.history.back(),
   // Replaces rather than pushes, so Back does not reopen what was just closed.
-  closeGame: () => navigate('replace', withQuery('/', serializeState(readUrl()))),
+  closeGame: () =>
+    navigate('replace', currentSection() === 'radar' ? addressOf('radar') : withQuery('/', serializeState(readUrl()))),
+  showSection: (section: Section) => {
+    navigate('push', addressOf(section));
+    window.scrollTo({ top: 0 });
+  },
+  setRadar: (patch: Partial<RadarQuery>) =>
+    navigate('replace', withQuery('/radar', writeRadar({ ...readRadar(window.location.search), ...patch }))),
   showDeveloper: (developer: string) => {
     const query = serializeState({ ...readUrl(), filters: { ...DEFAULT_FILTERS, developer } });
     navigate('push', withQuery('/', query));
@@ -84,7 +114,11 @@ const DOLLARS: PriceScale = { min: 0.99, max: 20, step: 0.01, currency: 'USD' };
 
 export function ExplorerProvider({ children }: { children: ReactNode }) {
   const pathname = useUrlPath();
-  const query = useUrlQuery();
+  const section = useSection();
+  const urlQuery = useUrlQuery();
+  const query = pathname === '/radar' ? queryOf(addressOf('explore')) : urlQuery;
+  const radarAddress = section === 'radar' ? addressOf('radar') : '';
+  const radarQuery = useMemo(() => readRadar(queryOf(radarAddress)), [radarAddress]);
   const state = useMemo(() => parseState(new URLSearchParams(query)), [query]);
   const { filters, sort } = state;
   const saved = useSaved();
@@ -98,7 +132,7 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     !!app?.collector?.running || !!app?.listImport?.running,
   );
 
-  const changeSettings = async (change: Partial<Settings>) => {
+  const changeSettings = async (change: Partial<Settings> & { freeList?: boolean }) => {
     const before = app?.settings.country;
     const { settings } = await run(() => playStoreService.saveSettings(change));
     if (settings.country !== before) reload();
@@ -118,6 +152,8 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     saved,
     prices: summary?.prices ?? DOLLARS,
     app,
+    section,
+    radarQuery,
     changeSettings,
     importList: async (file) => {
       await run(() => playStoreService.importList(file));

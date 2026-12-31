@@ -29,6 +29,8 @@ const ATTEMPTS = 5;
 /** Share of the places that always goes to the best ranked games; the rest favours games with a history. */
 const FRESH_SHARE = 2 / 3;
 const MAX_FAILURES = 0.2;
+/** At least the whole current and previous month, because those files are written again. */
+export const KEEP_DAYS = 62;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -75,7 +77,6 @@ export async function runCatalogJob({
 }: JobOptions): Promise<{ catalog: CatalogFile; snapshots: Snapshots }> {
   const { country } = locale;
   const sameCountry = options.snapshots?.country === country;
-  if (options.snapshots && !sameCountry) log(`The country changed to ${country}, so the history starts over.`);
   const old = sameCountry ? options.snapshots! : { country, days: [] };
 
   const wanted = GENRES.flatMap((g) => COLLECTIONS.map((collection) => ({ category: `GAME_${g.id}`, collection, num: CHART_SIZE })));
@@ -122,7 +123,7 @@ export async function runCatalogJob({
   const readings: Record<string, Reading> = Object.fromEntries(
     games.filter((g) => g.realInstalls !== null).map((g) => [g.appId, readingOf(g, ranks.get(g.appId) ?? null)]),
   );
-  const snapshots = addDay(old, today, readings);
+  const snapshots = addDay(old, today, readings, KEEP_DAYS);
   const measured = games.map((g) => {
     const history = Object.hasOwn(readings, g.appId) ? historyOf(snapshots, g.appId) : [];
     return history.length ? { ...g, ...growthOf(history, g.released, 'tracked') } : g;

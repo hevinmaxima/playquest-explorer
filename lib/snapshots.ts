@@ -1,8 +1,8 @@
 import type { Game, HistoryPoint } from './types.ts';
 
 /**
- * The daily measurements kept in data/snapshots.json. Each game is a short list rather than an
- * object, because the file holds up to 30 days of more than a thousand games.
+ * The daily measurements kept in data/history, one file per month. Each game is a short list rather
+ * than an object, because a month holds more than a thousand games for every day.
  */
 export type Reading = [installs: number, ratings: number, rating: number | null, rank: number | null];
 
@@ -20,6 +20,26 @@ export function addDay(snapshots: Snapshots, date: string, games: Record<string,
   const oldest = new Date(Date.parse(date) - (keepDays - 1) * DAY).toISOString().slice(0, 10);
   const others = snapshots.days.filter((d) => d.date !== date && d.date >= oldest);
   return { ...snapshots, days: [...others, { date, games }].sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
+/** Older files are deleted by the daily job. */
+export const HISTORY_MONTHS = 12;
+export const monthOf = (date: string) => date.slice(0, 7);
+
+export function byMonth({ country, days }: Snapshots): Map<string, Snapshots> {
+  const months = new Map<string, Snapshots>();
+  for (const day of days) {
+    const month = monthOf(day.date);
+    if (!months.has(month)) months.set(month, { country, days: [] });
+    months.get(month)!.days.push(day);
+  }
+  return months;
+}
+
+/** Files of another country, left over from before a change, are skipped. */
+export function joinMonths(files: Snapshots[], country: string): Snapshots | null {
+  const days = files.filter((f) => f.country === country).flatMap((f) => f.days);
+  return days.length ? { country, days: days.sort((a, b) => a.date.localeCompare(b.date)) } : null;
 }
 
 export function historyOf(snapshots: Snapshots, appId: string): HistoryPoint[] {

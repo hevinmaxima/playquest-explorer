@@ -1,6 +1,7 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { root, shared } from '../server/store';
+import { joinMonths, parseSnapshots, type Snapshots } from '../snapshots';
 
 const memory = shared('files', () => new Map<string, { changedAt: number; value: Promise<unknown> }>());
 
@@ -22,4 +23,14 @@ export async function readFresh<T>(parts: string[], parse: (text: string) => T):
   } catch {
     return null;
   }
+}
+
+/** The daily job's history, newest `months` files only. Null when there is none for this country. */
+export async function readHistory(country: string, months: number): Promise<Snapshots | null> {
+  const folder = path.join(/* turbopackIgnore: true */ root, 'data', 'history');
+  const names = (await readdir(folder).catch(() => [])).filter((n) => /^\d{4}-\d{2}\.json$/.test(n)).sort().slice(-months);
+  const files = await Promise.all(names.map((n) => readFresh(['data', 'history', n], parseSnapshots)));
+  // Until the daily job has moved it, the first version's single file holds the days so far.
+  if (names.length === 0) files.push(await readFresh(['data', 'snapshots.json'], parseSnapshots));
+  return joinMonths(files.filter((f) => f !== null), country);
 }

@@ -32,7 +32,7 @@ function rankText(g: Game) {
 
 function Kpis({ game: g }: { game: Game }) {
   const compared = g.growthWindowDays > 0;
-  const pending = g.growthSource === 'none' ? 'Not tracked' : 'After 2 days';
+  const pending = g.growthSource === 'none' ? 'Not known yet' : 'After 2 days';
   const pace = compared && g.growthWindowDays < 7 ? `Pace of ${g.growthWindowDays} ${g.growthWindowDays === 1 ? 'day' : 'days'}` : undefined;
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-line sm:grid-cols-3 lg:grid-cols-5 [&>*:last-child:nth-child(odd)]:max-sm:col-span-2">
@@ -101,7 +101,7 @@ export function GrowthTab({ game, detail, inspection }: { game: Game; detail: Ga
           ) : (
             <p className={`${card} text-sm`}>
               {game.growthSource === 'none'
-                ? 'This game has no daily history. Add its id to data/watchlist.json and the free daily snapshots will track it from then on.'
+                ? 'Growth is not known yet. It takes two readings at least 3 days apart, by the collector or the free daily snapshots. To have a game read every day, add its id to data/watchlist.json.'
                 : 'The chart appears once two daily snapshots exist.'}
             </p>
           )}

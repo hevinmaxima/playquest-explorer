@@ -1,4 +1,5 @@
 import type { QueryResult } from '../query.ts';
+import type { Radar, RadarQuery } from '../radar.ts';
 import type { CatalogStatus, DataMode, DeepBehavior, Game, GameDetail, RelatedGames } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
 
@@ -17,5 +18,7 @@ export interface GameDataAdapter {
   getRelated(appId: string): Promise<RelatedGames>;
   /** Recent reviews, permissions and store recommendations. Only called when a game is opened. */
   inspect(appId: string): Promise<DeepBehavior | null>;
+  /** New games, the ones that take off first. */
+  radar(query: RadarQuery): Promise<Radar>;
   status(): Promise<CatalogStatus>;
 }

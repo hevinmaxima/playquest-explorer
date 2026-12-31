@@ -29,9 +29,13 @@ samples in December 2026). There is no official list, so PlayQuest combines thre
 3. **Collecting** reads the store itself. It checks every listed game, adds what the list does not have (rating,
    icon, tags, offline play, age rating), removes games that are gone, and finds the ones no list contains.
 
-Collecting starts with a random sample of the store, which is what makes "X games, of about Y in the store"
-possible. Then come listed games with 10K+ downloads, links between games, smaller listed games, and finally
-Google's public list of all 4.4 million apps, likely games first and apps known to be something else last.
+New games always come first (see Fresh Radar below). Then comes a random sample of the store, which is what makes
+"X games, of about Y in the store" possible, then listed games with 10K+ downloads, links between games, smaller
+listed games, and finally Google's public list of all 4.5 million apps, likely games first and apps known to be
+something else last.
+
+**Collecting stops for the day after 5 GB.** Change that under Settings → Daily download limit. The times below are
+without a limit; at 5 GB a day, the first row takes two weeks or more.
 
 | Goal | Pages to read | Rough time | Rough download |
 |---|---|---|---|
@@ -48,6 +52,26 @@ a break, the app takes one, for longer each time. Games are read again after two
 "All" has limits: games that are not available in the chosen country, or that Google does not list, cannot be
 found. New games appear every day, so a complete copy is always a few days behind.
 
+## Fresh Radar: new games
+
+The **Fresh Radar** page lists games released in the last 7, 30 or 90 days, those with the most downloads a day first.
+Top charts only show games that have already made it, so PlayQuest looks for new ones itself:
+
+1. **Remember.** The first time, it notes the id of every app on Google's public list, without opening any page. That is
+   about 19 GB: four days at 5 GB a day, or one to two hours with **Read the list now** on the page.
+2. **Compare.** A week after a pass is finished it goes through the list again. Whatever was not there before is new, and
+   only those apps are opened, likely games first.
+3. **Follow.** New games are read again after 7, 14 and 30 days. Those with 500+ new downloads a week are read daily, up to
+   5,000 of them, until they are 90 days old.
+
+Until the second pass, the page shows new games found through charts, links between games and the random sample. Google
+adds games to its list about a week after their release, so the very newest are missing. A new game needs two readings at
+least 3 days apart before its growth is measured, and about two weeks before the page can say whether it is speeding up.
+What is not known yet says so.
+
+"How crowded is each genre?" is estimated from the random sample. It gives a range, and leaves out genres with fewer than
+15 sampled games.
+
 ## Finding games that are taking off
 
 - **Growth & Breakout Velocity** (filters), four growth sorts and the **🚀 Breakout Hits** preset find games by new
@@ -56,8 +80,9 @@ found. New games appear every day, so a complete copy is always a few days behin
   permissions. Below them are games with the same gameplay, the same business model (with fairer alternatives) and
   from the same studio. "Back to ..." returns to the game you came from.
 
-Weekly growth can only be measured by looking at the same game on several days. **Until you set that up, weekly growth
-is simulated** for the 5,750 games that ship with the app, and marked "demo" everywhere, also in exports. Downloads per
+Weekly growth can only be measured by looking at the same game on several days. The daily job below does that for 1,500
+games, and the collector for new ones. **Until a game was measured, its weekly growth is simulated** if it is one of the
+5,750 that ship with the app, and marked "demo" everywhere, also in exports. Others say "Not known yet". Downloads per
 day since launch need no history, so they are real as soon as this version has read a game's page. Games collected by an
 older version get their exact counter when they are read again or opened.
 
@@ -73,9 +98,11 @@ no paid service, no database, no keys.
 3. Open **Actions → Daily catalog → Run workflow** for the first run (roughly 10 to 15 minutes). After that it runs by
    itself every day at 04:17 UTC.
 4. Get the results with `git pull`, or let your host redeploy on every push.
-5. Copy `.env.example` to `.env.local`, set `DATA_MODE=live` and restart the app.
+5. The library on your computer takes over the new measurements by itself, so there is nothing else to do. To see only
+   the tracked games, copy `.env.example` to `.env.local`, set `DATA_MODE=live` and restart the app.
 
-Weekly numbers appear on the second day, as the pace so far, and are complete after seven days. History is kept for 30 days.
+Weekly numbers appear on the second day, as the pace so far, and are complete after seven days. History is kept for a year,
+one file per month in `data/history`.
 
 | To change | Do this |
 |---|---|
@@ -92,7 +119,7 @@ repositories spend that time from GitHub's free monthly minutes. To run it on yo
 
 | Mode | Games | Weekly growth |
 |---|---|---|
-| `mock` (default, "Seed Mode") | The library on this computer, starting with the bundled games. Collecting and settings work. | Simulated, bundled games only |
+| `mock` (default, "Seed Mode") | The library on this computer, starting with the bundled games. Collecting, Fresh Radar and settings work. | Measured by the daily job and the collector; otherwise simulated, bundled games only |
 | `live` | `public/data/games.json` from the daily job. Falls back to the bundled games while that file is missing. | Measured |
 | `charts` | The current top charts, read fresh and kept in memory | None |
 
@@ -105,6 +132,7 @@ The badge at the top of the page always says which one is in use and how old it 
 | Country | Which store prices, sales, age ratings and availability come from. Each country has its own library. |
 | Import a newer list | Adds a published list of apps: `.tsv` or `.csv`, also packed as `.gz` or `.xz`. Any file with an app id and a category column works. |
 | Collecting speed | How many pages are read at the same time |
+| Daily download limit | The most that collecting may download in a day: 2, 5 (default) or 10 GB, or no limit. Counts real traffic; starts again at midnight. |
 | Shut down | Stops the app. Otherwise it keeps running in the background until you restart the computer. |
 
 Settings and libraries are kept in the `.playquest` folder; delete a `library-xx.db` file there to start
@@ -145,7 +173,8 @@ reviews come from Google Play. Google does not publish the rest on the web:
 | Download size | Hand-entered estimates for 135 games in `data/curation.ts`. Others show "Not listed" and are left out while a size filter is on. |
 | Offline, multiplayer, controller | Worked out from store tags and descriptions, with corrections in `data/curation.ts` |
 | Editor's Choice | Our own list in `data/curation.ts`, not Google's badge |
-| Weekly growth, chart climbs | Measured by the daily job. Otherwise simulated and marked "demo". |
+| Weekly growth, chart climbs | Measured by the daily job and, for growth, the collector. Otherwise simulated and marked "demo". |
+| New games a month, share that reach 1,000 downloads | Scaled up from the random sample, shown as a range |
 | Exact installs | Google's own counter, which is more precise than the public "1M+" |
 | Monetization tier | Worked out from price, ads and the most expensive purchase. $50 or more counts as heavy. |
 | Gameplay DNA | Worked out from store tags and the description |
@@ -163,10 +192,10 @@ their publishers. The built-in list is by [AppGoblin](https://appgoblin.info) un
 ```
 PlayQuest.cmd   Double-click to start
 app/            Pages and API routes
-components/     explorer (state, header) · collector · filters · game-grid · game-detail · settings · ui
+components/     explorer (state, header) · collector · filters · game-grid · game-detail · radar · settings · ui
 data/           Games that ship with the app, hand-maintained facts
 lib/            Types, filter rules, URL state, normaliser, adapters, tooltip copy
-lib/library/    Database, list import, collector, game guesser
+lib/library/    Database, list import, collector, download limit, search for new apps, game guesser
 lib/adapters/   One file per data source, plus the on-demand inspector
 scripts/        Launcher, collector process, daily job, seed refresh
 .github/        Schedule of the daily job

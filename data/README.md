@@ -6,7 +6,7 @@
 | `app-list.tsv.gz` | 219,947 games with basic facts, and the ids of 1,356,754 other apps, as of November 2025 |
 | `curation.ts`, `seed-ids.ts` | Maintained by hand |
 | `watchlist.json` | Edit this: games the daily job always tracks |
-| `snapshots.json` | Written by the daily job: 30 days of installs, ratings and chart ranks |
+| `history/` | Written by the daily job: installs, ratings and chart ranks of every day, one file per month, 12 months |
 
 The bundled games have no growth history. The app simulates one when it loads them (`lib/demo.ts`) and marks it as demo.
 

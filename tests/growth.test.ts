@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { demoHistory, withDemoGrowth } from '@/lib/demo';
 import { gameplayDNAOf } from '@/lib/dna';
-import { completeGame, firstReading, growthOf, isBreakout, isViralRelease, restoreGame, type GameFacts } from '@/lib/growth';
+import { accelerationOf, completeGame, firstReading, growthOf, isBreakout, LIBRARY_WINDOW, isViralRelease, restoreGame, type GameFacts } from '@/lib/growth';
 import { ceilingInDollars, iapCeiling, monetizationTierOf } from '@/lib/monetization';
 import { MONETIZATION_TIERS, type Game, type HistoryPoint } from '@/lib/types';
 import { game } from './helpers';
@@ -28,6 +28,24 @@ describe('growth', () => {
   it('copes with a corrected counter, a zero start and a missing rank', () => {
     expect(growthOf([point('2026-12-18', 500), point('2026-12-25', 400)], null, 'tracked')).toMatchObject({ installsGained7d: 0, growthRate7d: 0, launchVelocity: null });
     expect(growthOf([point('2026-12-18', 0), point('2026-12-25', 400, { rank: 3 })], null, 'tracked')).toMatchObject({ growthRate7d: 0, rankChange7d: null });
+  });
+
+  it('compares uneven readings with the one closest to a week earlier', () => {
+    const history = [point('2026-12-01', 1000), point('2026-12-07', 2000), point('2026-12-15', 6000)];
+    expect(growthOf(history, '2026-11-20', 'tracked', LIBRARY_WINDOW)).toMatchObject({ growthSource: 'tracked', growthWindowDays: 8, installsGained7d: 3500, installsPerDayAvg: 500 });
+    expect(growthOf([point('2026-12-01', 0), point('2026-12-05', 400), point('2026-12-11', 1000)], null, 'tracked', LIBRARY_WINDOW)).toMatchObject({ growthWindowDays: 6 });
+  });
+
+  it('says that growth is not known when readings are too close together or too far apart', () => {
+    for (const before of ['2026-12-23', '2026-12-05'])
+      expect(growthOf([point(before, 100), point('2026-12-25', 9000)], '2026-11-25', 'tracked', LIBRARY_WINDOW)).toMatchObject({ growthSource: 'none', growthWindowDays: 0, installsGained7d: 0, realInstalls: 9000, launchVelocity: 300 });
+  });
+
+  it('knows whether a game is speeding up', () => {
+    expect(accelerationOf([point('2026-12-01', 0), point('2026-12-08', 1000), point('2026-12-15', 3400)])).toBe(2.4);
+    expect(accelerationOf([point('2026-12-08', 1000), point('2026-12-15', 3400)])).toBeNull();
+    expect(accelerationOf([point('2026-12-01', 1000), point('2026-12-08', 1000), point('2026-12-15', 3400)])).toBeNull();
+    expect(accelerationOf([])).toBeNull();
   });
 
   it('divides by one day at least on release day', () => {

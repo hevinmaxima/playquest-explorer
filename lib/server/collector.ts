@@ -28,7 +28,7 @@ const state = shared('collector', () => ({
 
 /** After finishing everything, look for new games again this often. */
 const CHECK_AGAIN = 6 * 3_600_000;
-const keyOf = (s: Settings) => `${s.country}|${s.speed}`;
+const keyOf = (s: Settings) => `${s.country}|${s.speed}|${s.dailyGb}`;
 
 function stop(): Promise<void> {
   const { running } = state;
@@ -55,7 +55,7 @@ async function start(settings: Settings) {
   const log = openSync(path.join(/* turbopackIgnore: true */ home, 'collector.log'), 'w');
   const script = path.join(/* turbopackIgnore: true */ root, 'scripts', 'collect.ts');
   const parallel = SPEEDS.find((s) => s.id === settings.speed)!.parallel;
-  const child = spawn(process.execPath, [script, libraryFile(settings.country), settings.country, String(parallel)], {
+  const child = spawn(process.execPath, [script, libraryFile(settings.country), settings.country, String(parallel), String(settings.dailyGb)], {
     stdio: ['ignore', log, log, 'ipc'],
     windowsHide: true,
     env: { ...process.env, NODE_OPTIONS: '' },

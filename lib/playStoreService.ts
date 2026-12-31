@@ -1,4 +1,5 @@
 import type { QueryResult } from './query';
+import type { Radar, RadarQuery } from './radar';
 import type { AppStatus, Settings } from './settings';
 import type { DeepBehavior, GameDetail, RelatedGames } from './types';
 
@@ -79,11 +80,15 @@ export const playStoreService = {
     }
   },
 
+  getRadar: ({ days, genre }: RadarQuery, signal?: AbortSignal) =>
+    get<Radar>(`/api/radar?days=${days}${genre ? `&genre=${genre}` : ''}`, signal),
+
   exportUrl: (query: string, saved: string[] | null) =>
     `/api/export?${[query, saved && `ids=${saved.join(',')}`].filter(Boolean).join('&')}`,
 
   getStatus: () => get<AppStatus>('/api/settings'),
-  saveSettings: async (change: Partial<Settings>) => (await post('/api/settings', change)).json() as Promise<AppStatus>,
+  /** `freeList` lets the present pass through Google's list go beyond the daily limit. */
+  saveSettings: async (change: Partial<Settings> & { freeList?: boolean }) => (await post('/api/settings', change)).json() as Promise<AppStatus>,
   /** Sends a list of apps to be imported. Rejects with a message meant for the user. */
   async importList(file: File): Promise<AppStatus> {
     const response = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });

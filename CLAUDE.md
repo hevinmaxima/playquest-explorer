@@ -92,4 +92,8 @@ Every metric, badge, and technical filter must be self-explanatory for non-techn
 * **Daily job:** `scripts/update-catalog.mjs` (logic in `lib/catalog-job.ts`), scheduled by `.github/workflows/daily-scrape.yml`. It reads charts and app pages only. It needs **Settings → Actions → General → Read and write permissions**. Users add games in `data/watchlist.json`.
 * **On-demand inspector:** `/api/game/[appId]` (logic in `lib/adapters/inspect.ts`) reads reviews, permissions, similar games and the studio's games only when a game is opened. Complete answers get `s-maxage=86400`; demo or partial ones get `no-store`.
 * **`google-play-scraper`'s `similar()` returns "More by this developer".** Use `parseSimilar` in `lib/normalize.ts`.
+* **Fresh Radar (`/radar`):** new games by downloads a day (`lib/radar.ts`, in SQL in `Library.radar`; a test compares them). Growth in the library comes from the `readings` table and needs two readings 3 to 14 days apart, otherwise it is "Not known yet", never 0.
+* **Finding new apps:** `lib/library/list-pass.ts` compares Google's list with the ids seen before (`seen`). `lib/library/watch.ts` decides when a new game is read again. Everything the collector downloads counts towards the daily limit (`lib/library/budget.ts`, `lib/traffic.ts`).
+* **History:** `data/history/YYYY-MM.json`, 12 months, written by the daily job. The library takes it over in `Library.mergeDaily`.
+* **Roadmap:** `docs/superpowers/specs/2026-12-31-market-insight-design.md`. Stage 1 (Fresh Radar) is built; stages 2 (reality filters, Market page) and 3 (what players feel) are not.
 * **Checks:** `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.

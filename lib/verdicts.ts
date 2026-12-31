@@ -1,3 +1,4 @@
+import { INSIGHTS, type InsightId } from './insights.ts';
 import type { DeepBehavior, Game, GameDetail } from './types.ts';
 
 export interface Verdict {
@@ -9,7 +10,10 @@ export interface Verdict {
 }
 
 const DAY = 86_400_000;
-export const DRIFT_WARNING = -0.5;
+/** Written reviews are a few tenths stricter than plain star ratings, so smaller gaps mean little. */
+export const DRIFT_WARNING = -1;
+
+const INSIGHT_TONES: Record<InsightId, Verdict['tone']> = { hype: 'bad', unhappy: 'bad', rising: 'good', retention: 'good' };
 
 /** Short conclusions for the header. Each one names the facts behind it. */
 export function verdictsFor(g: Game, detail: GameDetail | null, behavior: DeepBehavior | null, today: string): Verdict[] {
@@ -20,6 +24,7 @@ export function verdictsFor(g: Game, detail: GameDetail | null, behavior: DeepBe
   const demo = (simulated: boolean) => (simulated ? ' (demo)' : '');
   const demoReviews = behavior?.source === 'demo';
 
+  for (const { id, reasons } of g.insights ?? []) add(id, INSIGHTS[id], INSIGHT_TONES[id], `${reasons.join('. ')}.${id === 'retention' ? ' An estimate: Google does not publish retention.' : ''}`);
   if (g.isBreakout)
     add('breakout', `Viral Breakout${demo(g.growthSource === 'demo')}`, 'good', 'Growing unusually fast for its size or age.');
   if (g.hasIap && sinceUpdate !== null && sinceUpdate <= 30)

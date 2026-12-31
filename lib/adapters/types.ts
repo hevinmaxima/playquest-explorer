@@ -1,3 +1,4 @@
+import type { MarketAnswer, MarketBy } from '../market.ts';
 import type { QueryResult } from '../query.ts';
 import type { Radar, RadarQuery } from '../radar.ts';
 import type { CatalogStatus, DataMode, DeepBehavior, Game, GameDetail, RelatedGames } from '../types.ts';
@@ -20,5 +21,7 @@ export interface GameDataAdapter {
   inspect(appId: string): Promise<DeepBehavior | null>;
   /** New games, the ones that take off first. */
   radar(query: RadarQuery): Promise<Radar>;
+  /** How genres or game styles compare. */
+  market(by: MarketBy): Promise<MarketAnswer>;
   status(): Promise<CatalogStatus>;
 }

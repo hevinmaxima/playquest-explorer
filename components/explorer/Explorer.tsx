@@ -7,6 +7,7 @@ import { FilterDrawer } from '../filters/FilterDrawer';
 import { FilterPanel } from '../filters/FilterPanel';
 import { GameSheet } from '../game-detail/GameSheet';
 import { Results } from '../game-grid/Results';
+import { MarketView } from '../market/MarketView';
 import { RadarView } from '../radar/RadarView';
 import { ExplorerProvider, useExplorer } from './ExplorerContext';
 import { Header } from './Header';
@@ -16,6 +17,7 @@ function Pages() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   if (section === 'radar') return <RadarView />;
+  if (section === 'market') return <MarketView />;
   return (
     <>
       <div className="mx-auto flex max-w-[1600px] px-4 sm:px-6">

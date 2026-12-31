@@ -12,20 +12,21 @@ import { useSyncExternalStore } from 'react';
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export type Section = 'explore' | 'radar';
-const PATHS: Record<Section, string> = { explore: '/', radar: '/radar' };
+export type Section = 'explore' | 'radar' | 'market';
+const PATHS: Record<Section, string> = { explore: '/', radar: '/radar', market: '/market' };
+const SECTIONS = Object.keys(PATHS) as Section[];
 const KEY = 'playquest:section';
 
 /** The page underneath an open game, and how each page was left. Kept per tab, so it survives a reload. */
-let left: { section: Section; explore: string; radar: string } | null = null;
+let left: ({ section: Section } & Record<Section, string>) | null = null;
 
 function remembered() {
   if (left) return left;
-  left = { section: 'explore', explore: '', radar: '' };
+  left = { section: 'explore', explore: '', radar: '', market: '' };
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<typeof left>;
-    if (saved.section === 'radar') left.section = 'radar';
-    for (const key of ['explore', 'radar'] as const) if (/^\?/.test(saved[key] ?? '')) left[key] = saved[key]!;
+    if (saved.section && SECTIONS.includes(saved.section)) left.section = saved.section;
+    for (const key of SECTIONS) if (/^\?/.test(saved[key] ?? '')) left[key] = saved[key]!;
   } catch {
     // Storage is blocked or damaged; the defaults do.
   }
@@ -34,7 +35,7 @@ function remembered() {
 
 function note() {
   const { pathname, search } = window.location;
-  const section = (Object.keys(PATHS) as Section[]).find((s) => PATHS[s] === pathname);
+  const section = SECTIONS.find((s) => PATHS[s] === pathname);
   const before = remembered();
   if (!section || (before.section === section && before[section] === search)) return;
   left = { ...before, section, [section]: search };
@@ -44,6 +45,9 @@ function note() {
     // Lasts until reload.
   }
 }
+
+/** Pages of their own, whose address holds something else than the explorer's filters. */
+export const hasOwnAddress = (pathname: string) => pathname === PATHS.radar || pathname === PATHS.market;
 
 export function currentSection(): Section {
   note();

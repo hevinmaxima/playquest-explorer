@@ -28,7 +28,7 @@ function Score({ label, value, note }: { label: string; value: number | null; no
 
 function verdictOf(drift: number) {
   if (drift <= DRIFT_WARNING) return 'Recent players are clearly less happy. Check the newest reviews for a bad update or new paywalls.';
-  if (drift < 0) return 'Slightly below the all-time rating, which is normal for written reviews.';
+  if (drift < 0) return 'Below the all-time rating. A few tenths are normal, because people who write a review are stricter than those who only tap stars.';
   if (drift === 0) return 'Recent players agree with the all-time rating.';
   return 'Recent players like it better than the all-time rating suggests.';
 }

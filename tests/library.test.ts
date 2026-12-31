@@ -4,7 +4,9 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { withDemoGrowth } from '@/lib/demo';
 import { DEFAULT_FILTERS, GAINS, INSTALL_STEPS, PRICE_TYPES, RATING_TIERS, RELEASED, SIZE_TIERS, SORTS, SURGES, TOGGLES, UPDATED, isHiddenGem, popularityOf, weightedRating, type Filters, type SortId, type ToggleKey } from '@/lib/filters';
+import { STYLES } from '@/lib/dna';
 import { completeGame, isViralRelease } from '@/lib/growth';
+import { INSIGHT_IDS } from '@/lib/insights';
 import { Library } from '@/lib/library/library';
 import { PAGE_SIZE, queryGames } from '@/lib/query';
 import { CONTENT_RATINGS, GENRES, MONETIZATION_TIERS, type Game } from '@/lib/types';
@@ -33,7 +35,9 @@ function randomGames(count: number): Game[] {
       title: `${r.pick(['Pokémon', 'Zombie', 'Chess', '100% Puzzle', 'It_s', 'Farm'])} ${r.pick(['GO', 'Quest', 'Saga', 'zombie'])} ${i}`,
       developer: r.pick(['Dev', 'Zombie Labs', "O'Neil & Co", 'Ünal']),
       genre: r.pick(GENRES).id,
-      tags: r.some(['Offline', 'Roguelike', 'Farming'], 0.3),
+      tags: r.some(['Offline', 'Roguelike', 'Farming', 'Tycoon'], 0.3),
+      oneStarPct: r.pick([null, 3, 19.9, 20, 60]), acceleration: r.pick([null, 0.5, 1.9, 2, 7]), chartRank: r.pick([null, null, 12]),
+      realInstalls: r.pick([1000, 200_000, 5_000_000]),
       rating: r.chance(0.1) ? null : Math.round((1 + r.next() * 4) * 10) / 10,
       ratingCount: r.pick([0, 5, 999, 1000, 9999, 10_000, 100_000, 1_000_000, 7_654_321]),
       installs: r.pick([0, 500, 1000, 5000, ...INSTALL_STEPS]),
@@ -46,7 +50,7 @@ function randomGames(count: number): Game[] {
       sizeMb: r.chance(0.3) ? null : r.pick([20, 99, 100, 149, 150, 500, 999, 1000, 3000]),
       contentRating: r.pick([...CONTENT_RATINGS, 'Unrated']),
       iapRange: r.pick([null, '$0.99 – $4.99', '$0.99 – $99.99']),
-      growthSource: 'tracked', installsGained7d: r.pick([0, 9999, 10_000, 25_000, 60_000, 2e6]), growthRate7d: r.pick([0, 9.9, 10, 25, 60, 150]),
+      growthSource: r.pick(['tracked', 'tracked', 'tracked', 'demo']), growthAsOf: r.pick(['2026-12-25', '2026-12-18', '2026-12-17']), installsGained7d: r.pick([0, 9999, 10_000, 25_000, 60_000, 2e6]), growthRate7d: r.pick([0, 9.9, 10, 25, 60, 150]),
       rankChange7d: r.pick([null, -12, 0, 40]), launchVelocity: r.pick([null, 10, 4999, 5000, 80_000]),
     }),
   );
@@ -65,6 +69,7 @@ function randomState(r: ReturnType<typeof random>): ExplorerState {
   if (r.chance(0.3)) f.priceType = r.pick(PRICE_TYPES).id;
   if (f.priceType === 'paid' && r.chance(0.5)) f.maxPrice = 4.99;
   for (const key of Object.keys(TOGGLES) as ToggleKey[]) if (r.chance(0.08)) f[key] = true;
+  if (r.chance(0.1)) f.style = r.pick(STYLES.filter((s) => ['Roguelike', 'Offline', 'Management', 'Horror'].includes(s)));
   if (r.chance(0.3)) f.released = r.pick(RELEASED).id;
   if (r.chance(0.3)) f.updated = r.pick(UPDATED).id;
   if (r.chance(0.15)) f.sizes = r.some(SIZE_TIERS, 0.5).map((t) => t.id);
@@ -115,6 +120,14 @@ describe('library queries', () => {
     }
     expect(withResults).toBeGreaterThan(500);
   }, 30_000);
+
+  it('has games for each of the judging filters, so that the comparison means something', () => {
+    for (const id of INSIGHT_IDS) {
+      const { total, measured } = library.query({ filters: { ...DEFAULT_FILTERS, [id]: true }, sort: 'relevance', view: 'grid' }, [], 0, true).summary!;
+      expect(total, id).toBeGreaterThan(0);
+      expect(total, id).toBeLessThan(measured);
+    }
+  });
 
   it('pages through every result exactly once', () => {
     const state: ExplorerState = { filters: DEFAULT_FILTERS, sort: 'installs', view: 'grid' };

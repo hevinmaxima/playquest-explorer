@@ -3,9 +3,10 @@
 import clsx from 'clsx';
 import { Radar as RadarIcon, RotateCcw, SearchX } from 'lucide-react';
 import { formatChange, formatCompact, formatDate, formatInstalls, formatNumber, formatRating, formatRough, genreLabel, genreShort } from '@/lib/format';
-import { isMeasured, paceOf, RADAR_DAYS, RADAR_ROWS, type Radar, type RadarRow } from '@/lib/radar';
+import { isMeasured } from '@/lib/insights';
+import { paceOf, RADAR_DAYS, RADAR_ROWS, type Radar } from '@/lib/radar';
 import type { TipKey } from '@/lib/tooltips';
-import { GENRES } from '@/lib/types';
+import { GENRES, type Game } from '@/lib/types';
 import { useExplorer } from '../explorer/ExplorerContext';
 import { DemoMark, GameLink, SaveButton } from '../game-grid/parts';
 import { GameIcon } from '../ui/GameIcon';
@@ -33,7 +34,7 @@ function Speed({ value }: { value: number | null }) {
   return <span>Steady</span>;
 }
 
-function Row({ game: g, asOf }: { game: RadarRow; asOf: string }) {
+function Row({ game: g, asOf }: { game: Game; asOf: string }) {
   const measured = isMeasured(g, asOf);
   const age = g.daysSinceRelease ?? 0;
   const pace = paceOf(g, asOf);

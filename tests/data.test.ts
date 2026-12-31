@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SEED_IDS } from '@/data/seed-ids';
 import { DEFAULT_FILTERS, filterGames, GAINS, INSTALL_STEPS, RATING_TIERS, RELEASED, SIZE_TIERS, SURGES, UPDATED, type Filters } from '@/lib/filters';
+import { INSIGHT_IDS } from '@/lib/insights';
 import { htmlToText, toGame, toInitials, type RawApp } from '@/lib/normalize';
 import { PRESETS } from '@/lib/presets';
 import { seedGames, type SeedFile } from '@/lib/seed';
@@ -38,9 +39,13 @@ describe('bundled snapshot', () => {
       ...GAINS.map((x) => ({ gain: x.id })),
       ...SURGES.map((x) => ({ surge: x.id })),
       ...MONETIZATION_TIERS.map((t) => ({ tiers: [t] })),
-      ...PRESETS.map((p) => p.patch),
+      ...PRESETS.map((p) => p.patch).filter((patch) => !INSIGHT_IDS.some((id) => id in patch)),
     ];
     for (const o of options) expect(count(o), JSON.stringify(o)).toBeGreaterThan(0);
+  });
+
+  it('never judges a game by simulated growth', () => {
+    for (const id of INSIGHT_IDS) expect(count({ [id]: true }), id).toBe(0);
   });
 
   it('offers at least four similar games everywhere', () => {

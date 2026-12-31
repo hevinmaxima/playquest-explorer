@@ -1,5 +1,5 @@
-import { accelerationOf } from './growth.ts';
-import type { Game, Genre, HistoryPoint } from './types.ts';
+import { isMeasured } from './insights.ts';
+import type { Game, Genre } from './types.ts';
 
 /** Fresh Radar: new games, the ones that take off first. */
 export const RADAR_DAYS = [7, 30, 90] as const;
@@ -10,11 +10,6 @@ export interface RadarQuery {
   /** Null for every genre. */
   genre: Genre | null;
 }
-
-export type RadarRow = Game & {
-  /** This week's downloads compared to the week before, or null when that is not known yet. */
-  acceleration: number | null;
-};
 
 /** What a random sample of the store says about new games. Null for a genre means all of them. */
 export interface MarketRow {
@@ -28,7 +23,7 @@ export interface MarketRow {
 
 export interface Radar {
   /** The fastest ones; `total` may be more. */
-  rows: RadarRow[];
+  rows: Game[];
   total: number;
   asOf: string;
   /** Null when there is no sample, or it is still being read. */
@@ -37,14 +32,6 @@ export interface Radar {
 
 export const RADAR_ROWS = 100;
 const DAY = 86_400_000;
-/** A measurement older than this says nothing about the present week. */
-export const MEASURED_DAYS = 7;
-
-/** Whether weekly growth was measured lately, rather than being worked out from the time since release. */
-export const isMeasured = (g: Pick<Game, 'growthSource' | 'growthAsOf'>, asOf: string) =>
-  g.growthSource === 'tracked' &&
-  g.growthAsOf !== null &&
-  Math.floor(Date.parse(g.growthAsOf) / DAY) >= Math.floor(Date.parse(asOf) / DAY) - MEASURED_DAYS;
 
 /** Downloads a day: measured where possible, otherwise the average since release. */
 export const paceOf = (g: Pick<Game, 'growthSource' | 'growthAsOf' | 'installsGained7d' | 'launchVelocity'>, asOf: string) =>
@@ -53,14 +40,12 @@ export const paceOf = (g: Pick<Game, 'growthSource' | 'growthAsOf' | 'installsGa
 /** The first release day that still counts, in days since 1970. The library uses the same number. */
 export const firstDay = (days: number, asOf: string) => Math.ceil((Date.parse(asOf) - days * DAY) / DAY);
 
-export const toRow = (g: Game, history: readonly HistoryPoint[]): RadarRow => ({ ...g, acceleration: accelerationOf(history) });
-
 /** For catalogs in memory. The library does the same in SQL, and a test keeps the two in step. */
-export function radarOf(games: Iterable<Game>, { days, genre }: RadarQuery, asOf: string, historyOf: (appId: string) => readonly HistoryPoint[]): Radar {
+export function radarOf(games: Iterable<Game>, { days, genre }: RadarQuery, asOf: string): Radar {
   const from = firstDay(days, asOf);
   const found = [...games].filter((g) => g.released && Date.parse(g.released) / DAY >= from && (!genre || g.genre === genre));
   found.sort((a, b) => paceOf(b, asOf) - paceOf(a, asOf) || b.ratingCount - a.ratingCount || (a.appId < b.appId ? -1 : 1));
-  return { rows: found.slice(0, RADAR_ROWS).map((g) => toRow(g, historyOf(g.appId))), total: found.length, asOf, market: null };
+  return { rows: found.slice(0, RADAR_ROWS), total: found.length, asOf, market: null };
 }
 
 /* ---------- Estimates ---------- */

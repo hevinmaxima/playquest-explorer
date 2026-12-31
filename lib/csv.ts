@@ -1,10 +1,11 @@
 import { genreLabel, playStoreUrl } from './format.ts';
+import { INSIGHTS } from './insights.ts';
 import type { Game } from './types.ts';
 
 const yesNo = (b: boolean) => (b ? 'Yes' : 'No');
 
 /** The simulated numbers must stay recognisable once they are in a spreadsheet. */
-const GROWTH_SOURCE = { tracked: 'Daily snapshots', demo: 'DEMO, not real', none: 'Not tracked' };
+const GROWTH_SOURCE = { tracked: 'Measured', demo: 'DEMO, not real', none: 'Not known yet' };
 
 const COLUMNS: [string, (g: Game) => string | number | null][] = [
   ['Title', (g) => g.title],
@@ -32,6 +33,8 @@ const COLUMNS: [string, (g: Game) => string | number | null][] = [
   ['Downloads gained in 7 days', (g) => (g.growthSource === 'none' ? null : g.installsGained7d)],
   ['Growth in 7 days (%)', (g) => (g.growthSource === 'none' ? null : g.growthRate7d)],
   ['Chart places climbed in 7 days', (g) => g.rankChange7d],
+  ['1-star ratings (%)', (g) => g.oneStarPct],
+  ['Conclusions', (g) => (g.insights ?? []).map((i) => `${INSIGHTS[i.id]}: ${i.reasons.join('; ')}`).join(' | ')],
   ['Growth data', (g) => GROWTH_SOURCE[g.growthSource]],
   ['Gameplay', (g) => g.gameplayDNA.join(', ')],
   ['Tags', (g) => g.tags.join(', ')],

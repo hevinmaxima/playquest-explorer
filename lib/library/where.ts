@@ -2,6 +2,7 @@ import {
   DAY, GAINS, minimumOf, RATING_TIERS, RELEASED, SIZE_TIERS, SURGES, tokenize, UPDATED, type Filters, type SortId,
 } from '../filters.ts';
 import { VIRAL_VELOCITY } from '../growth.ts';
+import { INSIGHT_IDS, LIMITS, type Benchmarks, type InsightId } from '../insights.ts';
 import { MONETIZATION_TIERS } from '../types.ts';
 
 export interface Sql {
@@ -13,8 +14,34 @@ export interface Sql {
 const viral = (asOf: string) =>
   `(released >= ${Math.ceil((Date.parse(asOf) - 30 * DAY) / DAY)} AND launchVelocity >= ${VIRAL_VELOCITY})`;
 
+const dayBefore = (asOf: string, days: number) => (Date.parse(asOf) - days * DAY) / DAY;
+export const measuredSince = (asOf: string) => Math.floor(Date.parse(asOf) / DAY) - LIMITS.measuredDays;
+
+/** The same rules as reasonsFor() in lib/insights.ts. */
+function insight(id: InsightId, asOf: string, benchmarks: Benchmarks): string {
+  const measured = `measuredOn >= ${measuredSince(asOf)}`;
+  const gain = `installsGained7d >= ${LIMITS.weeklyGain}`;
+  const weak = `rating <= ${LIMITS.weakRating}`;
+  const rules: Record<InsightId, () => string> = {
+    hype: () => `${gain} AND ratingCount >= ${LIMITS.ratings} AND (${weak} OR oneStarPct >= ${LIMITS.oneStarPct})`,
+    unhappy: () => `${weak} AND installs >= ${LIMITS.unhappy.installs} AND ratingCount >= ${LIMITS.unhappy.ratings} AND ${gain}`,
+    rising: () =>
+      `released >= ${Math.ceil(dayBefore(asOf, LIMITS.rising.days))} AND chartRank IS NULL
+       AND installsGained7d >= ${LIMITS.rising.gain} AND acceleration >= ${LIMITS.rising.acceleration}`,
+    retention: () => {
+      const genres = Object.entries(benchmarks).map(
+        ([genre, { growth, ratings }]) =>
+          `(genre = '${genre}' AND growthRate7d > ${growth} AND ratingCount * 1000.0 / exactInstalls >= ${ratings})`,
+      );
+      return `released <= ${Math.floor(dayBefore(asOf, LIMITS.retention.days))} AND ratingCount >= ${LIMITS.ratings}
+        AND exactInstalls > 0 AND (${genres.join(' OR ') || '0'})`;
+    },
+  };
+  return `(${measured} AND ${rules[id]()})`;
+}
+
 /** The same rules as `matches()` in lib/filters.ts, as SQL. A test keeps the two in step. */
-export function whereOf(f: Filters, asOf: string, saved: readonly string[]): Sql {
+export function whereOf(f: Filters, asOf: string, saved: readonly string[], benchmarks: Benchmarks = {}): Sql {
   const parts: string[] = [];
   const params: (string | number)[] = [];
   const add = (sql: string, ...values: (string | number)[]) => {
@@ -58,6 +85,9 @@ export function whereOf(f: Filters, asOf: string, saved: readonly string[]): Sql
   if (surge !== null) add('growthRate7d >= ?', surge);
   if (f.viral) parts.push(viral(asOf));
   if (f.breakout) parts.push(`((growthRate7d >= 25 AND installsGained7d >= 25000) OR ${viral(asOf)})`);
+
+  if (f.style) add('instr(dna, ?) > 0', `|${f.style}|`);
+  for (const id of INSIGHT_IDS) if (f[id]) parts.push(insight(id, asOf, benchmarks));
 
   const now = Date.parse(asOf);
   const released = RELEASED.find((r) => r.id === f.released);

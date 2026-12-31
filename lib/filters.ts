@@ -1,5 +1,6 @@
 import { formatInstalls, formatPrice, genreLabel, isOnSale } from './format.ts';
 import { isBreakout, isViralRelease } from './growth.ts';
+import { benchmarkRows, benchmarksOf, INSIGHT_IDS, INSIGHTS, reasonsFor, type Benchmarks } from './insights.ts';
 import { TIER_INFO } from './monetization.ts';
 import { GENRES, MONETIZATION_TIERS, type ContentRating, type Game, type Genre, type MonetizationTier } from './types.ts';
 
@@ -109,6 +110,7 @@ export const TOGGLES = {
   editorsChoice: "Editor's Choice",
   viral: 'Viral New Releases',
   breakout: 'Breakout Hits',
+  ...INSIGHTS,
   savedOnly: 'Saved games only',
 } as const;
 export type ToggleKey = keyof typeof TOGGLES;
@@ -136,6 +138,8 @@ export interface Filters extends Record<ToggleKey, boolean> {
   gain: Gain;
   surge: Surge;
   tiers: MonetizationTier[];
+  /** One gameplay style from lib/dna.ts, or empty. */
+  style: string;
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -158,6 +162,10 @@ export const DEFAULT_FILTERS: Filters = {
   editorsChoice: false,
   viral: false,
   breakout: false,
+  hype: false,
+  unhappy: false,
+  rising: false,
+  retention: false,
   savedOnly: false,
   released: 'any',
   updated: 'any',
@@ -167,12 +175,15 @@ export const DEFAULT_FILTERS: Filters = {
   gain: 'any',
   surge: 'any',
   tiers: [],
+  style: '',
 };
 
 /** Facts about the environment, as opposed to choices made by the user. */
 export interface FilterContext {
   asOf: string;
   saved: ReadonlySet<string>;
+  /** What is typical of each genre. Worked out from the games when it is left out. */
+  benchmarks?: Benchmarks;
 }
 
 /* ---------- Matching: OR inside a filter, AND between filters ---------- */
@@ -246,6 +257,9 @@ export function matches(g: Game, f: Filters, ctx: FilterContext): boolean {
   if (g.growthRate7d < (minimumOf(SURGES, f.surge) ?? -Infinity)) return false;
   if (f.viral && !isViralRelease(g, ctx.asOf)) return false;
   if (f.breakout && !isBreakout(g, ctx.asOf)) return false;
+  if (f.style && !g.gameplayDNA.includes(f.style)) return false;
+  const context = { asOf: ctx.asOf, benchmarks: ctx.benchmarks ?? {} };
+  if (INSIGHT_IDS.some((id) => f[id] && !reasonsFor(id, g, context))) return false;
 
   if (!matchesRelease(g, f.released, ctx.asOf)) return false;
   if (!matchesUpdate(g, f.updated, ctx.asOf)) return false;
@@ -261,8 +275,11 @@ export function matches(g: Game, f: Filters, ctx: FilterContext): boolean {
   return true;
 }
 
-export const filterGames = (games: Game[], f: Filters, ctx: FilterContext) =>
-  games.filter((g) => matches(g, f, ctx));
+/** `games` has to be the whole catalog, because some filters compare a game with the rest of its genre. */
+export function filterGames(games: Game[], f: Filters, ctx: FilterContext) {
+  const context = f.retention && !ctx.benchmarks ? { ...ctx, benchmarks: benchmarksOf(benchmarkRows(games, ctx.asOf)) } : ctx;
+  return games.filter((g) => matches(g, f, context));
+}
 
 /** How many games each genre would show given every *other* active filter. */
 export function genreCounts(games: Game[], f: Filters, ctx: FilterContext): Record<Genre, number> {
@@ -386,6 +403,7 @@ export function activeChips(f: Filters, currency = 'USD'): FilterChip[] {
       maxPrice: null,
     });
   }
+  if (f.style) add('style', f.style, { style: '' });
   for (const t of f.tiers) add(`money-${t}`, TIER_INFO[t].short, { tiers: without(f.tiers, t) });
   if (f.gain !== 'any') add('gain', `Gained ${GAINS.find((x) => x.id === f.gain)!.label}`, { gain: 'any' });
   if (f.surge !== 'any') add('surge', `Grew ${SURGES.find((x) => x.id === f.surge)!.label}`, { surge: 'any' });
@@ -409,6 +427,9 @@ export const needsCheckedGames = (f: Filters) =>
 
 /** Whether these filters compare growth, which needs a history. */
 export const needsGrowth = (f: Filters) => f.gain !== 'any' || f.surge !== 'any' || f.breakout;
+
+/** Whether these filters judge a game, which only works for those whose growth was measured lately. */
+export const usesInsights = (f: Filters) => INSIGHT_IDS.some((id) => f[id]);
 
 /* ---------- Zero-result help ---------- */
 

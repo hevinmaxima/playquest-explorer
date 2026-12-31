@@ -52,6 +52,8 @@ export function firstReading(realInstalls: number | null, released: string | nul
     daysSinceRelease,
     launchVelocity,
     isBreakout: false,
+    acceleration: null,
+    chartRank: null,
   };
   return { ...growth, isBreakout: isBreakout({ ...growth, released }, asOf) };
 }
@@ -96,6 +98,8 @@ export function growthOf(
     growthRate7d: base.installs > 0 ? round1(((gained * weekly) / base.installs) * 100) : 0,
     ratingsGained7d: Math.round((last.ratings - base.ratings) * weekly),
     rankChange7d: days > 0 && last.rank !== null && base.rank !== null ? base.rank - last.rank : null,
+    acceleration: accelerationOf(history),
+    chartRank: last.rank,
   };
   return { ...growth, isBreakout: isBreakout({ ...growth, released }, last.date) };
 }
@@ -122,11 +126,12 @@ export function joinGrowth<T extends Growth>(page: T, known: Growth): T {
 }
 
 /** The facts on a store page, before anything is worked out from them. */
-export type GameFacts = Omit<Game, keyof Growth | 'monetizationTier' | 'gameplayDNA' | 'installHistory'>;
+export type GameFacts = Omit<Game, keyof Growth | 'monetizationTier' | 'gameplayDNA' | 'installHistory' | 'insights'>;
 
 export function completeGame(facts: GameFacts, realInstalls: number | null, asOf: string, description?: string): Game {
   return {
     ...facts,
+    oneStarPct: facts.oneStarPct ?? null,
     ...firstReading(realInstalls, facts.released, asOf),
     monetizationTier: monetizationTierOf(facts),
     gameplayDNA: gameplayDNAOf(facts, description),
@@ -136,5 +141,6 @@ export function completeGame(facts: GameFacts, realInstalls: number | null, asOf
 /** Games saved by an older version lack the newer fields, and stored day counts grow stale. */
 export function restoreGame(stored: GameFacts & Partial<Game>, asOf: string): Game {
   const game = stored.growthSource ? (stored as Game) : { ...completeGame(stored, null, stored.listedOn ?? asOf), ...stored };
-  return { ...game, daysSinceRelease: daysSince(game.released, asOf), isBreakout: isBreakout(game, asOf) };
+  const { oneStarPct = null, acceleration = null, chartRank = null } = game;
+  return { ...game, oneStarPct, acceleration, chartRank, daysSinceRelease: daysSince(game.released, asOf), isBreakout: isBreakout(game, asOf) };
 }

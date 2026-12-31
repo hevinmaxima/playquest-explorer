@@ -1,3 +1,5 @@
+import type { Insight } from './insights.ts';
+
 /** Core data contract. Every adapter (mock, live, third-party) must produce these shapes. */
 
 export const GENRES = [
@@ -35,6 +37,8 @@ export const MONETIZATION_TIERS = [
   'Heavy Live-Ops / High IAP Ceiling',
 ] as const;
 export type MonetizationTier = (typeof MONETIZATION_TIERS)[number];
+
+export type { Insight };
 
 /** What was measured on one day. */
 export interface HistoryPoint {
@@ -74,6 +78,10 @@ export interface Growth {
   /** Downloads per day since release. Needs no history, so it works on day 1. */
   launchVelocity: number | null;
   isBreakout: boolean;
+  /** This week's downloads compared to the week before: 2 means twice as many. Null while unknown. */
+  acceleration: number | null;
+  /** Best position in any chart of its genre. Null when it was in none that we read. */
+  chartRank: number | null;
 }
 
 /** Everything the explorer needs to list, filter and sort a game. */
@@ -89,6 +97,8 @@ export interface Game extends Growth {
   /** 1.0-5.0, or null when the game does not have enough ratings yet. */
   rating: number | null;
   ratingCount: number;
+  /** Percent of ratings with a single star. Null when the page did not say, or was read by an older version. */
+  oneStarPct: number | null;
 
   /** Lower bound of Google's install milestone, e.g. 1_000_000 for "1M+". */
   installs: number;
@@ -127,6 +137,8 @@ export interface Game extends Growth {
   gameplayDNA: string[];
   /** Up to 30 daily points, oldest first. Only sent along when a game is opened. */
   installHistory?: HistoryPoint[];
+  /** Conclusions with their reasons, see lib/insights.ts. Worked out when a game is shown. */
+  insights?: Insight[];
 }
 
 /** Star value -> number of ratings. */

@@ -12,6 +12,7 @@ import {
   UPDATED,
   type ToggleKey,
 } from '@/lib/filters';
+import { STYLES } from '@/lib/dna';
 import { formatInstalls, formatNumber, formatPrice } from '@/lib/format';
 import { CONTENT_RATINGS, MONETIZATION_TIERS } from '@/lib/types';
 import { useExplorer } from '../explorer/ExplorerContext';
@@ -43,6 +44,27 @@ export function FilterPanel() {
   return (
     <div className="py-1">
       <GenreFilter />
+
+      <FilterSection title="Reality check" tip="reality">
+        {toggle('hype', 'hype')}
+        {toggle('unhappy', 'unhappy')}
+        {toggle('rising', 'rising')}
+        {toggle('retention', 'retention')}
+      </FilterSection>
+
+      <FilterSection title="Game style" tip="dna">
+        <select
+          aria-label="Game style"
+          value={f.style}
+          onChange={(e) => set({ style: e.target.value })}
+          className="h-10 w-full rounded-lg border border-control bg-surface px-3 text-sm"
+        >
+          <option value="">Any style</option>
+          {STYLES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      </FilterSection>
 
       <FilterSection title="Growth & Breakout Velocity" tip="growth">
         <SubLabel tip="gain" label="7-day downloads gained">7-day downloads gained</SubLabel>

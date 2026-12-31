@@ -94,6 +94,8 @@ Every metric, badge, and technical filter must be self-explanatory for non-techn
 * **`google-play-scraper`'s `similar()` returns "More by this developer".** Use `parseSimilar` in `lib/normalize.ts`.
 * **Fresh Radar (`/radar`):** new games by downloads a day (`lib/radar.ts`, in SQL in `Library.radar`; a test compares them). Growth in the library comes from the `readings` table and needs two readings 3 to 14 days apart, otherwise it is "Not known yet", never 0.
 * **Finding new apps:** `lib/library/list-pass.ts` compares Google's list with the ids seen before (`seen`). `lib/library/watch.ts` decides when a new game is read again. Everything the collector downloads counts towards the daily limit (`lib/library/budget.ts`, `lib/traffic.ts`).
+* **Judging games:** rules and limits are in `lib/insights.ts`, the same rules in SQL in `lib/library/where.ts`. They only use growth measured in the past 7 days, never demo growth, and always give their reasons. The Market page is `lib/market.ts`.
+* **The app runs from this folder.** While PlayQuest is open, build and test in a separate worktree, or a restarted collector picks up unfinished code.
 * **History:** `data/history/YYYY-MM.json`, 12 months, written by the daily job. The library takes it over in `Library.mergeDaily`.
-* **Roadmap:** `docs/superpowers/specs/2026-12-31-market-insight-design.md`. Stage 1 (Fresh Radar) is built; stages 2 (reality filters, Market page) and 3 (what players feel) are not.
+* **Roadmap:** `docs/superpowers/specs/2026-12-31-market-insight-design.md`. Stages 1 (Fresh Radar) and 2 (reality filters, Market page) are built; stage 3 (what players feel) is not.
 * **Checks:** `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.

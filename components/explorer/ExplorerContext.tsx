@@ -2,6 +2,7 @@
 
 import { createContext, use, useMemo, type ReactNode } from 'react';
 import { DEFAULT_FILTERS, type Filters, type PriceScale, type SortId } from '@/lib/filters';
+import type { MarketBy } from '@/lib/market';
 import { playStoreService } from '@/lib/playStoreService';
 import type { QuerySummary } from '@/lib/query';
 import { RADAR_DAYS, type RadarQuery } from '@/lib/radar';
@@ -9,7 +10,7 @@ import type { AppStatus, Settings } from '@/lib/settings';
 import { GENRES, type Game } from '@/lib/types';
 import { parseState, serializeState, type ExplorerState, type ViewMode } from '@/lib/url-state';
 import type { Crumb } from '@/lib/trail';
-import { addressOf, currentSection, navigate, openAppIdIn, useSection, useUrlPath, useUrlQuery, type Section } from './location';
+import { addressOf, currentSection, hasOwnAddress, navigate, openAppIdIn, useSection, useUrlPath, useUrlQuery, type Section } from './location';
 import { extendTrail, leaveTrail } from './useTrail';
 import { useAppStatus } from './useAppStatus';
 import { useGames } from './useGames';
@@ -34,6 +35,7 @@ interface ExplorerValue extends ExplorerState {
   /** Which page is shown, also while a game is open on top of it. */
   section: Section;
   radarQuery: RadarQuery;
+  marketBy: MarketBy;
   changeSettings: (change: Partial<Settings> & { freeList?: boolean }) => Promise<void>;
   importList: (file: File) => Promise<void>;
   openAppId: string | null;
@@ -53,15 +55,15 @@ export function useExplorer() {
    changes never overwrite each other. */
 
 const queryOf = (address: string) => address.split('?')[1] ?? '';
-/** Fresh Radar has its own address, so the explorer's state is where it was left. */
-const exploreQuery = () => (window.location.pathname === '/radar' ? queryOf(addressOf('explore')) : window.location.search);
+/** On a page with its own address, the explorer's state is where it was left. */
+const exploreQuery = () => (hasOwnAddress(window.location.pathname) ? queryOf(addressOf('explore')) : window.location.search);
 const readUrl = () => parseState(new URLSearchParams(exploreQuery()));
 const withQuery = (path: string, query: string) => (query ? `${path}?${query}` : path);
 
 function replaceState(patch: Partial<ExplorerState>) {
   const query = serializeState({ ...readUrl(), ...patch });
-  // Searching from Fresh Radar leads to the explorer, and Back returns.
-  if (window.location.pathname === '/radar') navigate('push', withQuery('/', query));
+  // Searching from another page leads to the explorer, and Back returns.
+  if (hasOwnAddress(window.location.pathname)) navigate('push', withQuery('/', query));
   else navigate('replace', withQuery(window.location.pathname, query));
 }
 
@@ -96,9 +98,15 @@ const actions = {
   previousGame: () => window.history.back(),
   // Replaces rather than pushes, so Back does not reopen what was just closed.
   closeGame: () =>
-    navigate('replace', currentSection() === 'radar' ? addressOf('radar') : withQuery('/', serializeState(readUrl()))),
+    navigate('replace', currentSection() === 'explore' ? withQuery('/', serializeState(readUrl())) : addressOf(currentSection())),
   showSection: (section: Section) => {
     navigate('push', addressOf(section));
+    window.scrollTo({ top: 0 });
+  },
+  setMarketBy: (by: MarketBy) => navigate('replace', by === 'style' ? '/market?by=style' : '/market'),
+  /** Opens the explorer with only these filters. */
+  showGames: (filters: Partial<Filters>, sort: SortId) => {
+    navigate('push', withQuery('/', serializeState({ ...readUrl(), filters: { ...DEFAULT_FILTERS, ...filters }, sort })));
     window.scrollTo({ top: 0 });
   },
   setRadar: (patch: Partial<RadarQuery>) =>
@@ -116,7 +124,7 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   const pathname = useUrlPath();
   const section = useSection();
   const urlQuery = useUrlQuery();
-  const query = pathname === '/radar' ? queryOf(addressOf('explore')) : urlQuery;
+  const query = hasOwnAddress(pathname) ? queryOf(addressOf('explore')) : urlQuery;
   const radarAddress = section === 'radar' ? addressOf('radar') : '';
   const radarQuery = useMemo(() => readRadar(queryOf(radarAddress)), [radarAddress]);
   const state = useMemo(() => parseState(new URLSearchParams(query)), [query]);
@@ -154,6 +162,7 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     app,
     section,
     radarQuery,
+    marketBy: section === 'market' && queryOf(addressOf('market')) === 'by=style' ? 'style' : 'genre',
     changeSettings,
     importList: async (file) => {
       await run(() => playStoreService.importList(file));

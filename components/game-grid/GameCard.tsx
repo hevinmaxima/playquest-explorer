@@ -1,10 +1,25 @@
 'use client';
 
 import { Award, Download } from 'lucide-react';
+import { INSIGHT_IDS } from '@/lib/insights';
 import { formatInstalls, formatMonth, genreShort } from '@/lib/format';
 import type { Game } from '@/lib/types';
+import { useExplorer } from '../explorer/ExplorerContext';
 import { GameIcon } from '../ui/GameIcon';
 import { GameLink, PriceText, RatingText, SaveButton, Traits, VelocityPill } from './parts';
+
+/** Why a game is in the list, while a filter that judges games is on. */
+function Reasons({ game }: { game: Game }) {
+  const { filters } = useExplorer();
+  const shown = (game.insights ?? []).filter(({ id }) => INSIGHT_IDS.includes(id) && filters[id]);
+  if (shown.length === 0) return null;
+  const reasons = [...new Set(shown.flatMap((i) => i.reasons))];
+  return (
+    <ul aria-label="Why it is listed" className="mb-3 list-disc space-y-0.5 pl-4 text-[13px]">
+      {reasons.map((r) => <li key={r}>{r}</li>)}
+    </ul>
+  );
+}
 
 export function GameCard({ game }: { game: Game }) {
   return (
@@ -37,6 +52,7 @@ export function GameCard({ game }: { game: Game }) {
           </span>
         )}
       </div>
+      <Reasons game={game} />
       <div className="mt-auto flex items-center justify-between gap-2 text-sm">
         <RatingText game={game} />
         <span className="inline-flex items-center gap-1 tabular-nums">

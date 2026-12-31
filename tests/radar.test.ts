@@ -43,7 +43,7 @@ describe('Fresh Radar', () => {
     const all = ['com.faded', 'com.rising', 'com.brandnew', 'com.older', 'com.classic'].map((id) => library.getGame(id)!);
     for (const days of [7, 30, 90] as const)
       for (const genre of [null, 'WORD', 'PUZZLE'] as const)
-        expect(radarOf(all, { days, genre }, library.asOf(), (id) => library.history(id))).toEqual(library.radar({ days, genre }));
+        expect(radarOf(all, { days, genre }, library.asOf())).toEqual(library.radar({ days, genre }));
   });
 });
 

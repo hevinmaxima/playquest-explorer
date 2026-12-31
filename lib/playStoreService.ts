@@ -1,3 +1,4 @@
+import type { MarketAnswer, MarketBy } from './market';
 import type { QueryResult } from './query';
 import type { Radar, RadarQuery } from './radar';
 import type { AppStatus, Settings } from './settings';
@@ -82,6 +83,8 @@ export const playStoreService = {
 
   getRadar: ({ days, genre }: RadarQuery, signal?: AbortSignal) =>
     get<Radar>(`/api/radar?days=${days}${genre ? `&genre=${genre}` : ''}`, signal),
+
+  getMarket: (by: MarketBy, signal?: AbortSignal) => get<MarketAnswer>(`/api/market?by=${by}`, signal),
 
   exportUrl: (query: string, saved: string[] | null) =>
     `/api/export?${[query, saved && `ids=${saved.join(',')}`].filter(Boolean).join('&')}`,

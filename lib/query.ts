@@ -9,6 +9,7 @@ import {
   type PriceScale,
   type Suggestion,
 } from './filters.ts';
+import { benchmarkRows, benchmarksOf, isMeasured, withInsights } from './insights.ts';
 import type { Game, Genre } from './types.ts';
 import type { ExplorerState } from './url-state.ts';
 
@@ -31,6 +32,8 @@ export interface QuerySummary {
   /** Number of games in the library, and how many of them have a known size. */
   librarySize: number;
   knownSizes: number;
+  /** How many had their growth measured in the past week, and can be judged. */
+  measured: number;
   /** What the dates are measured from. */
   asOf: string;
   suggestions: Suggestion[];
@@ -44,12 +47,15 @@ export interface QuerySummary {
 export function queryGames(
   games: Game[],
   { filters, sort }: ExplorerState,
-  context: FilterContext,
+  given: FilterContext,
   offset: number,
   source: Pick<QuerySummary, 'complete' | 'searchesStore'>,
 ): QueryResult {
+  const context = { ...given, benchmarks: benchmarksOf(benchmarkRows(games, given.asOf)) };
   const matches = filterGames(games, filters, context);
-  const items = sortGames(matches, sort, filters.q, context.asOf).slice(offset, offset + PAGE_SIZE);
+  const items = sortGames(matches, sort, filters.q, context.asOf)
+    .slice(offset, offset + PAGE_SIZE)
+    .map((g) => withInsights(g, context));
   if (offset > 0) return { items, summary: null };
   const paid = games.filter((g) => g.price > 0);
   const prices = priceScaleOf(
@@ -65,6 +71,7 @@ export function queryGames(
       prices,
       librarySize: games.length,
       knownSizes: games.filter((g) => g.sizeMb !== null).length,
+      measured: games.filter((g) => isMeasured(g, context.asOf)).length,
       asOf: context.asOf,
       suggestions:
         matches.length === 0 && activeChips(filters).length > 0

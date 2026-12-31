@@ -4,6 +4,7 @@ import { sortGames, filterGames } from '../filters';
 import { fetchApp } from '../gplay';
 import { toGame } from '../normalize';
 import { mapPool } from '../pool';
+import { marketLines } from '../market';
 import { queryGames } from '../query';
 import { radarOf } from '../radar';
 import { shared } from '../server/store';
@@ -105,7 +106,12 @@ export const chartsAdapter: GameDataAdapter = {
   },
   async radar(query) {
     const load = await current();
-    return radarOf(load.games.values(), query, new Date(load.startedAt).toISOString(), () => []);
+    return radarOf(load.games.values(), query, new Date(load.startedAt).toISOString());
+  },
+  async market(by) {
+    const asOf = new Date((await current()).startedAt).toISOString();
+    // Without a history there is no growth to compare.
+    return { ...marketLines([], by, asOf), asOf, since: null, newGames: {} };
   },
   async status() {
     const load = await current();

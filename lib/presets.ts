@@ -59,6 +59,34 @@ export const PRESETS: Preset[] = [
     patch: { breakout: true },
     sort: 'growing',
   },
+  {
+    id: 'hype',
+    label: 'Hype vs Reality',
+    description: 'Many new downloads, but a weak rating or many 1-star ratings. Fastest growing first.',
+    patch: { hype: true },
+    sort: 'growing',
+  },
+  {
+    id: 'unhappy',
+    label: 'Unhappy Demand',
+    description: 'Big games that keep growing although players rate them 3.8 or lower: a better version could win.',
+    patch: { unhappy: true },
+    sort: 'growing',
+  },
+  {
+    id: 'rising',
+    label: 'Rising Early',
+    description: 'New games whose downloads at least doubled in a week, before they are in a chart.',
+    patch: { rising: true },
+    sort: 'growing',
+  },
+  {
+    id: 'retention',
+    label: 'Likely High Retention',
+    description: 'Older games that still outgrow their genre and whose players are unusually engaged. An estimate.',
+    patch: { retention: true },
+    sort: 'growing',
+  },
 ];
 
 export const isPresetActive = (preset: Preset, filters: Filters) =>

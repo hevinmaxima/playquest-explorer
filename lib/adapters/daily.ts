@@ -1,6 +1,8 @@
 import { demoHistory } from '../demo';
 import { filterGames, sortGames } from '../filters';
 import { joinGrowth, restoreGame } from '../growth';
+import { benchmarkRows, benchmarksOf, withInsights } from '../insights';
+import { marketLines } from '../market';
 import { queryGames } from '../query';
 import { radarOf } from '../radar';
 import { seedGames, type SeedFile } from '../seed';
@@ -63,7 +65,11 @@ export const dailyAdapter: GameDataAdapter = {
 
   async all({ filters, sort }, saved) {
     const { games, asOf } = await current();
-    return sortGames(filterGames([...games.values()], filters, { asOf, saved: new Set(saved) }), sort, filters.q, asOf);
+    const all = [...games.values()];
+    const benchmarks = benchmarksOf(benchmarkRows(all, asOf));
+    return sortGames(filterGames(all, filters, { asOf, saved: new Set(saved), benchmarks }), sort, filters.q, asOf).map((g) =>
+      withInsights(g, { asOf, benchmarks }),
+    );
   },
 
   // The catalog is fixed until the next daily run.
@@ -71,11 +77,13 @@ export const dailyAdapter: GameDataAdapter = {
 
   async getGame(appId): Promise<GameDetail | null> {
     const catalog = await current();
-    const known = catalog.games.get(appId);
+    const found = catalog.games.get(appId);
+    const benchmarks = benchmarksOf(benchmarkRows(catalog.games.values(), catalog.asOf));
+    const known = found && withInsights(found, { asOf: catalog.asOf, benchmarks });
     const history = known && (await historyFor(catalog, known));
     try {
       const detail = await readGoogle(catalog.country, appId);
-      return detail && known ? { ...joinGrowth(detail, known), installHistory: history } : detail;
+      return detail && known ? { ...joinGrowth(detail, known), insights: known.insights, installHistory: history } : detail;
     } catch (error) {
       const bundled = known && (await bundledDetail(appId));
       if (bundled) return { ...bundled, ...known, installHistory: history };
@@ -101,9 +109,14 @@ export const dailyAdapter: GameDataAdapter = {
   },
 
   async radar(query) {
+    const { games, asOf } = await current();
+    return radarOf(games.values(), query, asOf);
+  },
+
+  async market(by) {
     const { games, asOf, country } = await current();
-    const snapshots = await readHistory(country, 2);
-    return radarOf(games.values(), query, asOf, (appId) => (snapshots ? historyOf(snapshots, appId) : []));
+    const history = await readHistory(country, HISTORY_MONTHS);
+    return { ...marketLines(games.values(), by, asOf), asOf, since: history?.days[0]?.date ?? null, newGames: {} };
   },
 
   async status() {

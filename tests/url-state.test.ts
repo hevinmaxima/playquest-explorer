@@ -19,6 +19,7 @@ describe('URL state', () => {
         savedOnly: true, released: 'classic', updated: '6m', sizes: ['s', 'xl'], maxSize: 150,
         contentRatings: ['Everyone 10+', 'Mature 17+'], viral: true, breakout: true, gain: '100k', surge: '50',
         tiers: ['Premium One-Time', 'Heavy Live-Ops / High IAP Ceiling'],
+        hype: true, unhappy: true, rising: true, retention: true, style: 'Hack & Slash',
       },
       sort: 'climbers',
       view: 'table',
@@ -27,7 +28,7 @@ describe('URL state', () => {
   });
 
   it('ignores junk', () => {
-    expect(parse('genre=nope&rmin=99&rmax=abc&imin=123&price=x&sort=x&view=x&rel=x&smax=-1&cr=z&noads=yes&gain=7&surge=x&tier=nope&viral=2')).toEqual(DEFAULT_STATE);
+    expect(parse('genre=nope&rmin=99&rmax=abc&imin=123&price=x&sort=x&view=x&rel=x&smax=-1&cr=z&noads=yes&gain=7&surge=x&tier=nope&viral=2&style=nope&hype=x')).toEqual(DEFAULT_STATE);
   });
 
   it('repairs reversed ranges', () => {

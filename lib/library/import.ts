@@ -115,6 +115,7 @@ export function rowReader(header: string): ((line: string) => Row | null) | null
         tags: [],
         rating: rating >= 1 && rating <= 5 ? Math.round(rating * 10) / 10 : null,
         ratingCount: Math.round(Number(get('ratings'))) || 0,
+        oneStarPct: null,
         installs: toMilestone(installs),
         price: Number(get('price')) || 0,
         originalPrice: null,

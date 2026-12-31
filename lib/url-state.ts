@@ -1,3 +1,4 @@
+import { STYLES } from './dna.ts';
 import {
   DEFAULT_FILTERS,
   GAINS,
@@ -35,6 +36,10 @@ const TOGGLE_PARAMS: Record<ToggleKey, string> = {
   editorsChoice: 'choice',
   viral: 'viral',
   breakout: 'hot',
+  hype: 'hype',
+  unhappy: 'unhappy',
+  rising: 'rising',
+  retention: 'keep',
   savedOnly: 'saved',
 };
 const TOGGLE_KEYS = Object.keys(TOGGLE_PARAMS) as ToggleKey[];
@@ -89,6 +94,7 @@ export function parseState(params: URLSearchParams): ExplorerState {
     contentRatings: manyOf('cr', CONTENT_PARAMS.map((id) => ({ id }))).map(
       (id) => CONTENT_RATINGS[CONTENT_PARAMS.indexOf(id)]!,
     ),
+    style: STYLES.find((s) => s.toLowerCase() === params.get('style')?.toLowerCase()) ?? '',
     gain: oneOf('gain', GAINS, 'any'),
     surge: oneOf('surge', SURGES, 'any'),
     tiers: manyOf('tier', TIER_PARAMS.map((id) => ({ id }))).map((id) => MONETIZATION_TIERS[TIER_PARAMS.indexOf(id)]!),
@@ -124,6 +130,7 @@ export function serializeState({ filters: f, sort, view }: ExplorerState): strin
   add('size', f.sizes.join(','));
   add('smax', f.maxSize);
   add('cr', f.contentRatings.map((c) => CONTENT_PARAMS[CONTENT_RATINGS.indexOf(c)]!).join(','));
+  add('style', f.style.toLowerCase());
   add('gain', f.gain, 'any');
   add('surge', f.surge, 'any');
   add('tier', f.tiers.map((t) => TIER_PARAMS[MONETIZATION_TIERS.indexOf(t)]!).join(','));

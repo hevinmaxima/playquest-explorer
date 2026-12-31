@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { GROWTH_SORTS, needsCheckedGames, needsGrowth } from '@/lib/filters';
+import { GROWTH_SORTS, needsCheckedGames, needsGrowth, usesInsights } from '@/lib/filters';
 import { formatDate, formatNumber } from '@/lib/format';
 import { CollectorBar } from '../collector/CollectorBar';
 import { useExplorer } from '../explorer/ExplorerContext';
@@ -104,6 +104,14 @@ export function Results(props: ToolbarProps) {
         <p className="mb-4 text-sm text-muted">
           These filters cover the {formatNumber(app!.librarySize - unread)} games checked so far. The other{' '}
           {formatNumber(unread)} get their rating, features and age rating once collecting reaches them.
+        </p>
+      )}
+      {usesInsights(filters) && summary && (
+        <p className="mb-4 text-sm text-muted">
+          {summary.measured > 0
+            ? `Only the ${formatNumber(summary.measured)} games whose growth was measured in the past week can be judged.`
+            : 'No game can be judged yet, because none had its growth measured in the past week. The free daily job does that (see the README).'}
+          {filters.rising && ' “Rising Early” also needs about two weeks of readings.'}
         </p>
       )}
       <GrowthNotice />

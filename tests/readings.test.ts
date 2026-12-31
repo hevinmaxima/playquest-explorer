@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { withDemoGrowth } from '@/lib/demo';
+import { DEFAULT_FILTERS } from '@/lib/filters';
 import { completeGame } from '@/lib/growth';
 import { Library, PRIORITY } from '@/lib/library/library';
 import { nextCheck } from '@/lib/library/watch';
@@ -143,7 +144,7 @@ it('upgrades a library from before readings existed, keeping everything', () => 
   ], now);
   old.addGames([withDemoGrowth(game({ appId: 'com.seed' }), '2026-12-20')], now);
   old.setMeta('note', 1);
-  old.db.exec('DROP TABLE readings; DROP TABLE watch; DROP TABLE seen; ALTER TABLE games DROP COLUMN measuredOn');
+  old.db.exec('DROP TABLE readings; DROP TABLE watch; DROP TABLE seen; DROP INDEX games_measured; ALTER TABLE games DROP COLUMN measuredOn');
   old.close();
 
   const upgraded = new Library(file);
@@ -156,4 +157,20 @@ it('upgrades a library from before readings existed, keeping everything', () => 
   expect(upgraded.dueWatched(now + DAY, 9)).toEqual(['com.new']);
   upgraded.close();
   new Library(file).close();
+});
+
+it('upgrades a library from before games were judged', () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'playquest-')), 'old.db');
+  const old = new Library(file);
+  old.savePages([{ appId: 'com.a', game: completeGame(game({ appId: 'com.a', tags: ['Roguelike'] }), 700, '2026-12-20'), links: [] }], at(0));
+  old.setMeta('daily', '2026-12-30');
+  for (const column of ['oneStarPct', 'exactInstalls', 'acceleration', 'chartRank', 'dna']) old.db.exec(`ALTER TABLE games DROP COLUMN ${column}`);
+  old.close();
+
+  const upgraded = new Library(file);
+  const { items } = upgraded.query({ filters: { ...DEFAULT_FILTERS, style: 'Roguelike' }, sort: 'relevance', view: 'grid' }, [], 0, true);
+  expect(items.map((g) => g.appId)).toEqual(['com.a']);
+  // The daily file is taken over once more, which fills in what only it knows.
+  expect(upgraded.getMeta('daily')).toBeNull();
+  upgraded.close();
 });

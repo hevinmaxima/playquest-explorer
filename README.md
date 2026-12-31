@@ -72,6 +72,25 @@ What is not known yet says so.
 "How crowded is each genre?" is estimated from the random sample. It gives a range, and leaves out genres with fewer than
 15 sampled games.
 
+## Reality check and Market
+
+Four filters look behind the numbers. Every game they find shows its reasons:
+
+| Filter | Finds |
+|---|---|
+| **Hype vs Reality** | 10,000+ new downloads a week, but 3.8 stars or less, or 20%+ 1-star ratings |
+| **Unhappy Demand** | 1M+ downloads and still growing, although 1,000+ people rate it 3.8 or less: a better version could win |
+| **Rising Early** | Up to 90 days old, in no chart, and at least twice the downloads of the week before |
+| **Likely High Retention** | A year or older, growing faster than its genre, with more ratings per download than two thirds of its genre. An estimate: Google does not publish retention. |
+
+The **Market** page compares genres and game styles: typical growth, new downloads, typical rating, share of unhappy
+games, and how much the five biggest winners take. A *possible opening* grows at least a quarter faster than the middle,
+is rated lower, and is not owned by five games.
+
+All of this only uses growth that was measured in the past week, never demo figures. That is mostly the 1,500 chart games of
+the daily job, so it shows what works among successful games. Run `git pull` at least once a week to keep it fresh. The
+limits are in one place, `LIMITS` in `lib/insights.ts`.
+
 ## Finding games that are taking off
 
 - **Growth & Breakout Velocity** (filters), four growth sorts and the **🚀 Breakout Hits** preset find games by new
@@ -192,7 +211,7 @@ their publishers. The built-in list is by [AppGoblin](https://appgoblin.info) un
 ```
 PlayQuest.cmd   Double-click to start
 app/            Pages and API routes
-components/     explorer (state, header) · collector · filters · game-grid · game-detail · radar · settings · ui
+components/     explorer (state, header) · collector · filters · game-grid · game-detail · market · radar · settings · ui
 data/           Games that ship with the app, hand-maintained facts
 lib/            Types, filter rules, URL state, normaliser, adapters, tooltip copy
 lib/library/    Database, list import, collector, download limit, search for new apps, game guesser

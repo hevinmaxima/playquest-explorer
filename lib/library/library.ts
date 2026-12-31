@@ -15,16 +15,16 @@ import {
 } from '../filters.ts';
 import { withDemoGrowth } from '../demo.ts';
 import { growthOf, LIBRARY_WINDOW, restoreGame } from '../growth.ts';
+import { benchmarksOf, withInsights, type BenchmarkRow, type Benchmarks } from '../insights.ts';
+import { marketLines, type MarketAnswer, type MarketBy } from '../market.ts';
 import { monetizationTierOf } from '../monetization.ts';
 import { PAGE_SIZE, type QueryResult } from '../query.ts';
-import {
-  firstDay, marketOf, MEASURED_DAYS, RADAR_ROWS, SAMPLE_WINDOW, toRow, type Radar, type RadarQuery,
-} from '../radar.ts';
+import { firstDay, marketOf, RADAR_ROWS, SAMPLE_WINDOW, type Radar, type RadarQuery } from '../radar.ts';
 import type { CatalogFile, Snapshots } from '../snapshots.ts';
 import { GENRES, MONETIZATION_TIERS, type Game, type Genre, type HistoryPoint } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
 import { DAILY_PLACES, nextCheck, WATCH_DAYS } from './watch.ts';
-import { orderOf, whereOf } from './where.ts';
+import { measuredSince, orderOf, whereOf } from './where.ts';
 
 // Looked up at run time, so bundlers do not try to resolve this built-in module.
 const { DatabaseSync: Database } = process.getBuiltinModule('node:sqlite');
@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS games (
   sampled INT NOT NULL DEFAULT 0, checkedAt INT, title TEXT, developerText TEXT, text TEXT,
   listed INT NOT NULL DEFAULT 0,
   installsGained7d REAL NOT NULL DEFAULT 0, growthRate7d REAL NOT NULL DEFAULT 0, rankChange7d INT, launchVelocity REAL,
-  tier INT NOT NULL DEFAULT 0, measuredOn INT
+  tier INT NOT NULL DEFAULT 0, measuredOn INT,
+  oneStarPct REAL, exactInstalls INT, acceleration REAL, chartRank INT, dna TEXT
 );
 -- Kept apart so that filtering never has to read past the bulky part.
 CREATE TABLE IF NOT EXISTS cards (appId TEXT PRIMARY KEY, json TEXT) WITHOUT ROWID;
@@ -94,6 +95,7 @@ const COLUMNS = [
   'offline', 'multiplayer', 'controller', 'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'weighted',
   'popularity', 'sampled', 'checkedAt', 'title', 'developerText', 'text', 'listed', 'installsGained7d', 'growthRate7d',
   'rankChange7d', 'launchVelocity', 'tier', 'measuredOn',
+  'oneStarPct', 'exactInstalls', 'acceleration', 'chartRank', 'dna',
 ];
 const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})
   ON CONFLICT (appId) DO UPDATE SET ${COLUMNS.slice(1)
@@ -101,6 +103,8 @@ const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.ma
     .join(', ')}`;
 
 const day = (iso: string | null) => (iso ? Math.floor(Date.parse(iso) / DAY) : null);
+/** "|Roguelike|Offline|", so that one style can be searched for exactly. */
+const dnaText = (g: Pick<Game, 'gameplayDNA'>) => (g.gameplayDNA.length ? `|${g.gameplayDNA.join('|')}|` : null);
 const bit = (b: boolean) => (b ? 1 : 0);
 const dayOf = (time: number) => Math.floor(time / DAY);
 const dateOf = (dayNumber: number) => new Date(dayNumber * DAY).toISOString().slice(0, 10);
@@ -126,7 +130,9 @@ export class Library {
     this.db.exec('CREATE INDEX IF NOT EXISTS games_listed ON games (listed) WHERE listed = 1');
     if (!columns.some((c) => c.name === 'tier')) this.addGrowthColumns();
     if (!columns.some((c) => c.name === 'measuredOn')) this.addReadings();
+    if (!columns.some((c) => c.name === 'dna')) this.addInsightColumns();
     this.db.exec(`
+      CREATE INDEX IF NOT EXISTS games_measured ON games (measuredOn) WHERE measuredOn IS NOT NULL;
       CREATE INDEX IF NOT EXISTS games_released ON games (released DESC) WHERE released IS NOT NULL;
       CREATE INDEX IF NOT EXISTS games_growing ON games (installsGained7d DESC) WHERE installsGained7d > 0;
       CREATE INDEX IF NOT EXISTS games_tier ON games (tier, popularity DESC);
@@ -174,6 +180,24 @@ export class Library {
       this.db
         .prepare('INSERT OR IGNORE INTO watch SELECT appId, checkedAt, checkedAt, coalesce(launchVelocity, 0) FROM games WHERE listed = 0 AND released >= ?')
         .run(dayOf(Date.now()) - WATCH_DAYS);
+    });
+  }
+
+  /** For libraries made before games were judged. */
+  private addInsightColumns() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'dna'").get()) return;
+      for (const column of ['oneStarPct REAL', 'exactInstalls INT', 'acceleration REAL', 'chartRank INT', 'dna TEXT'])
+        this.db.exec(`ALTER TABLE games ADD COLUMN ${column}`);
+      const update = this.db.prepare('UPDATE games SET dna = ?, exactInstalls = ? WHERE appId = ?');
+      const now = new Date().toISOString();
+      const cards = this.db.prepare('SELECT json FROM cards JOIN games USING (appId) WHERE listed = 0').all();
+      for (const { json } of cards as { json: string }[]) {
+        const g = restoreGame(JSON.parse(json) as Game, now);
+        update.run(dnaText(g), g.demoInstalls ? null : g.realInstalls, g.appId);
+      }
+      // Taking over the daily file once more fills in the rest.
+      this.db.exec("DELETE FROM meta WHERE key = 'daily'");
     });
   }
 
@@ -239,6 +263,7 @@ export class Library {
       popularityOf(g), bit(sampled), checkedAt, normalizeText(g.title), normalizeText(g.developer), searchText(g),
       bit(!!g.listedOn), g.installsGained7d, g.growthRate7d, g.rankChange7d, g.launchVelocity, tierNumber(g),
       g.growthSource === 'tracked' ? day(g.growthAsOf) : null,
+      g.oneStarPct, g.demoInstalls ? null : g.realInstalls, g.acceleration, g.chartRank, dnaText(g),
     );
     this.run('INSERT OR REPLACE INTO cards VALUES (?, ?)', g.appId, JSON.stringify(g));
   }
@@ -528,8 +553,29 @@ export class Library {
     return priceScaleFrom(at(0), at(0.95), currency);
   }
 
+  private known: { key: string; benchmarks: Benchmarks } | null = null;
+  /** What is typical of each genre. Remembered until more games are saved. */
+  benchmarks(): Benchmarks {
+    const asOf = this.asOf();
+    const key = `${asOf}|${this.getMeta<string>('daily')}`;
+    if (this.known?.key !== key) {
+      const rows = this.all<BenchmarkRow>(
+        'SELECT genre, growthRate7d, ratingCount, exactInstalls FROM games WHERE measuredOn >= ? AND exactInstalls > 0', measuredSince(asOf),
+      );
+      this.known = { key, benchmarks: benchmarksOf(rows) };
+    }
+    return this.known.benchmarks;
+  }
+
+  /** A game with the conclusions about it. */
+  getJudged(appId: string): Game | null {
+    const asOf = this.asOf();
+    const game = this.getGame(appId, asOf);
+    return game && withInsights(game, { asOf, benchmarks: this.benchmarks() });
+  }
+
   private probe(filters: Filters, asOf: string, saved: string[]) {
-    const where = whereOf(filters, asOf, saved);
+    const where = whereOf(filters, asOf, saved, this.benchmarks());
     const row = this.one<{ n: number; best: number | null }>(
       `SELECT count(*) n, max(rating) best FROM games WHERE ${where.text}`,
       ...where.params,
@@ -539,16 +585,17 @@ export class Library {
 
   query({ filters, sort }: ExplorerState, saved: string[], offset: number, searchesStore: boolean): QueryResult {
     const asOf = this.asOf();
-    const where = whereOf(filters, asOf, saved);
+    const benchmarks = this.benchmarks();
+    const where = whereOf(filters, asOf, saved, benchmarks);
     const order = orderOf(sort, filters.q, asOf);
     const items = this.all<{ appId: string }>(
       `SELECT appId FROM games WHERE ${where.text} ORDER BY ${order.text} LIMIT ${PAGE_SIZE} OFFSET ?`,
       ...where.params, ...order.params, offset,
-    ).flatMap((r) => this.getGame(r.appId, asOf) ?? []);
+    ).flatMap((r) => this.getJudged(r.appId) ?? []);
     if (offset > 0) return { items, summary: null };
 
     // One pass gives the genre counts, the total and the sample behind the estimate.
-    const everyGenre = whereOf({ ...filters, genres: [] }, asOf, saved);
+    const everyGenre = whereOf({ ...filters, genres: [] }, asOf, saved, benchmarks);
     const rows = this.all<{ genre: Genre; n: number; sampled: number }>(
       `SELECT genre, count(*) n, sum(sampled) sampled FROM games WHERE ${everyGenre.text} GROUP BY genre`,
       ...everyGenre.params,
@@ -573,6 +620,7 @@ export class Library {
         prices,
         librarySize: sizes.n,
         knownSizes: sizes.known,
+        measured: this.one<{ n: number }>('SELECT count(*) n FROM games WHERE measuredOn >= ?', measuredSince(asOf))!.n,
         asOf,
         suggestions:
           total === 0 && activeChips(filters).length > 0
@@ -605,16 +653,28 @@ export class Library {
       `SELECT appId FROM games WHERE ${where}
        ORDER BY CASE WHEN measuredOn >= ? THEN installsGained7d / 7.0 ELSE coalesce(launchVelocity, 0) END DESC, ratingCount DESC, appId
        LIMIT ${RADAR_ROWS}`,
-      ...params, dayOf(Date.parse(asOf)) - MEASURED_DAYS,
-    ).flatMap(({ appId }) => {
-      const game = this.getGame(appId, asOf);
-      return game ? [toRow(game, this.history(appId))] : [];
-    });
+      ...params, measuredSince(asOf),
+    ).flatMap(({ appId }) => this.getGame(appId, asOf) ?? []);
     const total = this.one<{ n: number }>(`SELECT count(*) n FROM games WHERE ${where}`, ...params)!.n;
-    return { rows, total, asOf, market: this.market() };
+    return { rows, total, asOf, market: this.sampleMarket() };
   }
 
-  private market(): Radar['market'] {
+  /* ---------- Market ---------- */
+
+  market(by: MarketBy): MarketAnswer {
+    const asOf = this.asOf();
+    const games = this.all<{ json: string }>('SELECT json FROM cards JOIN games USING (appId) WHERE measuredOn >= ?', measuredSince(asOf)).map(
+      ({ json }) => restoreGame(JSON.parse(json) as Game, asOf),
+    );
+    const first = this.one<{ day: number | null }>(
+      `SELECT min(day) day FROM readings WHERE appId IN (SELECT appId FROM games WHERE measuredOn >= ? ORDER BY ratingCount DESC LIMIT 50)`,
+      measuredSince(asOf),
+    )!.day;
+    const newGames = Object.fromEntries((this.sampleMarket()?.rows ?? []).flatMap((r) => (r.genre ? [[r.genre, r.perMonth]] : [])));
+    return { ...marketLines(games, by, asOf), asOf, since: first === null ? null : dateOf(first), newGames };
+  }
+
+  private sampleMarket(): Radar['market'] {
     const sample = this.getMeta<{ files: number; of: number; at?: number }>('sample');
     if (!sample || this.sampleLeft() > 0) return null;
     // The first version did not note when it took its sample.
@@ -631,14 +691,14 @@ export class Library {
   /** Every match, one at a time, for exports of any length. */
   *export({ filters, sort }: ExplorerState, saved: string[]): Generator<Game> {
     const asOf = this.asOf();
-    const where = whereOf(filters, asOf, saved);
+    const where = whereOf(filters, asOf, saved, this.benchmarks());
     const order = orderOf(sort, filters.q, asOf);
     // The list of ids is fixed up front, so games collected meanwhile cannot shift the rows.
     const ids = this.db
       .prepare(`SELECT appId FROM games WHERE ${where.text} ORDER BY ${order.text}`)
       .all(...where.params, ...order.params) as { appId: string }[];
     for (const { appId } of ids) {
-      const game = this.getGame(appId, asOf);
+      const game = this.getJudged(appId);
       if (game) yield game;
     }
   }

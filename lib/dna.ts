@@ -41,6 +41,8 @@ const MECHANICS: [string, RegExp, RegExp?][] = [
 ];
 
 const MAX = 8;
+/** Every style a game can have, for the filter. */
+export const STYLES = [...MECHANICS.map(([label]) => label), 'Offline', 'Offline Campaign', 'Multiplayer'].sort();
 
 /**
  * The core mechanics of a game, from its store tags and, when available, its description. How it is

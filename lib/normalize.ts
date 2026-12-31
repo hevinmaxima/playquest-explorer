@@ -162,6 +162,7 @@ export function toGame(raw: RawApp, readAt = new Date().toISOString()): Game | n
     tags,
     rating: raw.score ? Math.round(raw.score * 10) / 10 : null,
     ratingCount: raw.ratings ?? 0,
+    oneStarPct: oneStarShare(toHistogram(raw.histogram)),
     installs: raw.minInstalls ?? 0,
     price,
     originalPrice: raw.originalPrice && raw.originalPrice > price ? raw.originalPrice : null,
@@ -199,6 +200,11 @@ function toHistogram(raw: RawApp['histogram']): RatingHistogram | null {
   if (!raw) return null;
   const h = { 1: raw[1] ?? 0, 2: raw[2] ?? 0, 3: raw[3] ?? 0, 4: raw[4] ?? 0, 5: raw[5] ?? 0 };
   return h[1] + h[2] + h[3] + h[4] + h[5] > 0 ? h : null;
+}
+
+function oneStarShare(h: RatingHistogram | null): number | null {
+  if (!h) return null;
+  return Math.round((h[1] / (h[1] + h[2] + h[3] + h[4] + h[5])) * 1000) / 10;
 }
 
 /** Reviewers are real people, so only initials are kept. */
@@ -297,10 +303,10 @@ const SUMMARY_KEYS = [
   'originalPrice', 'currency', 'hasAds', 'hasIap', 'iapRange', 'playPass', 'offline', 'multiplayer', 'controller',
   'editorsChoice', 'released', 'updated', 'sizeMb', 'contentRating', 'listedOn', 'monetizationTier', 'gameplayDNA',
   'growthSource', 'growthAsOf', 'realInstalls', 'demoInstalls', 'growthWindowDays', 'installsGained7d', 'installsPerDayAvg',
-  'growthRate7d', 'ratingsGained7d', 'rankChange7d', 'daysSinceRelease', 'launchVelocity', 'isBreakout',
+  'growthRate7d', 'ratingsGained7d', 'rankChange7d', 'daysSinceRelease', 'launchVelocity', 'isBreakout', 'acceleration', 'chartRank', 'oneStarPct',
 ] as const satisfies (keyof Game)[];
 // Fails to compile when a field of Game is missing above.
-type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number] | 'installHistory'>;
+type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number] | 'installHistory' | 'insights'>;
 const nothingMissing: Missing extends never ? true : Missing = true;
 
 /** Drops the heavy detail fields, which are not kept in the library. */

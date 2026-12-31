@@ -1,11 +1,12 @@
-import { fetchApp, fetchChart, isNotFound, type PlayLocale } from './gplay.ts';
+import { fetchApp, fetchChart, fetchNewestReviews, isBusy, isNotFound, type PlayLocale } from './gplay.ts';
 import { growthOf } from './growth.ts';
 import { toGame } from './normalize.ts';
 import { mapPool } from './pool.ts';
 import { addDay, historyOf, readingOf, type CatalogFile, type Reading, type Snapshots } from './snapshots.ts';
 import { GENRES, type Game } from './types.ts';
+import { REVIEWS_READ, voiceOf, type Voice } from './voice.ts';
 
-/** The daily job behind scripts/update-catalog.mjs. It never asks for reviews, data safety or permissions. */
+/** The daily job behind scripts/update-catalog.mjs. It never asks for data safety or permissions. */
 export interface JobOptions {
   locale: PlayLocale;
   /** Always tracked, whether they are in a chart or not. */
@@ -15,6 +16,8 @@ export interface JobOptions {
   snapshots: Snapshots | null;
   /** Yesterday's catalog, which stands in for a game that cannot be read today. */
   previous: CatalogFile | null;
+  /** Games whose newest reviews are read. The default gets to every game about once a week; 0 turns it off. */
+  reviewsPerDay?: number;
   workers?: number;
   /** Pause of each worker between two pages. */
   delay?: number;
@@ -73,7 +76,7 @@ export function chooseGames(watchlist: string[], ranked: string[], tracked: stri
 }
 
 export async function runCatalogJob({
-  locale, watchlist, limit, previous, workers = 3, delay = 350, now = () => new Date(), sleep = wait, log = () => {}, ...options
+  locale, watchlist, limit, previous, reviewsPerDay = Math.ceil(limit / 7), workers = 3, delay = 350, now = () => new Date(), sleep = wait, log = () => {}, ...options
 }: JobOptions): Promise<{ catalog: CatalogFile; snapshots: Snapshots }> {
   const { country } = locale;
   const sameCountry = options.snapshots?.country === country;
@@ -128,9 +131,47 @@ export async function runCatalogJob({
     const history = Object.hasOwn(readings, g.appId) ? historyOf(snapshots, g.appId) : [];
     return history.length ? { ...g, ...growthOf(history, g.released, 'tracked') } : g;
   });
+  const known = new Map(previous?.country === country ? previous.games.flatMap((g) => (g.voice ? [[g.appId, g.voice] as const] : [])) : []);
+  const read = await readVoices(measured, known, { locale, today, count: reviewsPerDay, workers, delay, sleep });
+  if (reviewsPerDay > 0) log(`Read the reviews of ${read.size} games.`);
+  const heard = measured.map((g) => {
+    const voice = read.get(g.appId) ?? known.get(g.appId);
+    return voice ? { ...g, voice } : g;
+  });
   const kept = previous?.country === country ? previous.games.filter((g) => failed.has(g.appId)) : [];
   log(`Saved ${measured.length} games${kept.length ? `, and kept ${kept.length} from the last run` : ''}. ${snapshots.days.length} days of history.`);
-  return { catalog: { lastUpdatedAt: at, country, games: [...measured, ...kept] }, snapshots };
+  return { catalog: { lastUpdatedAt: at, country, games: [...heard, ...kept] }, snapshots };
+}
+
+const VOICE_DAYS = 7;
+/** Reviews are an extra. When Google does not want to give them, the job goes on without. */
+const PATIENCE = 5;
+
+/** Reads the newest reviews of the games that waited longest and keeps nothing but counts. */
+async function readVoices(
+  games: Game[],
+  known: ReadonlyMap<string, Voice>,
+  { locale, today, count, workers, delay, sleep }: { locale: PlayLocale; today: string; count: number; workers: number; delay: number; sleep: (ms: number) => Promise<void> },
+): Promise<Map<string, Voice>> {
+  const lastRead = (g: Game) => known.get(g.appId)?.readOn ?? '';
+  const due = games
+    .filter((g) => g.ratingCount > 0 && (!lastRead(g) || Date.parse(today) - Date.parse(lastRead(g)) >= VOICE_DAYS * 86_400_000))
+    .sort((a, b) => lastRead(a).localeCompare(lastRead(b)))
+    .slice(0, count);
+  const voices = new Map<string, Voice>();
+  let failures = 0;
+  await mapPool(due, workers, async (g) => {
+    if (failures >= PATIENCE) return;
+    try {
+      const voice = voiceOf(await fetchNewestReviews(g.appId, REVIEWS_READ, locale), today);
+      failures = 0;
+      if (voice) voices.set(g.appId, voice);
+    } catch (error) {
+      failures = isBusy(error) ? PATIENCE : failures + 1;
+    }
+    await sleep(delay * (0.75 + Math.random() / 2));
+  });
+  return voices;
 }
 
 /** Accepts a plain list or { "games": [...] }. Returns what cannot be an app id separately. */

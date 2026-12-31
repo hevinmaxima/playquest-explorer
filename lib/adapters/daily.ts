@@ -83,7 +83,7 @@ export const dailyAdapter: GameDataAdapter = {
     const history = known && (await historyFor(catalog, known));
     try {
       const detail = await readGoogle(catalog.country, appId);
-      return detail && known ? { ...joinGrowth(detail, known), insights: known.insights, installHistory: history } : detail;
+      return detail && known ? { ...joinGrowth(detail, known), insights: known.insights, voice: known.voice, installHistory: history } : detail;
     } catch (error) {
       const bundled = known && (await bundledDetail(appId));
       if (bundled) return { ...bundled, ...known, installHistory: history };

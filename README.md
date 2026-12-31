@@ -78,14 +78,20 @@ Four filters look behind the numbers. Every game they find shows its reasons:
 
 | Filter | Finds |
 |---|---|
-| **Hype vs Reality** | 10,000+ new downloads a week, but 3.8 stars or less, or 20%+ 1-star ratings |
+| **Hype vs Reality** | 10,000+ new downloads a week, but 3.8 stars or less, 20%+ 1-star ratings, or recent reviews 1.25+ stars below the rating |
 | **Unhappy Demand** | 1M+ downloads and still growing, although 1,000+ people rate it 3.8 or less: a better version could win |
 | **Rising Early** | Up to 90 days old, in no chart, and at least twice the downloads of the week before |
-| **Likely High Retention** | A year or older, growing faster than its genre, with more ratings per download than two thirds of its genre. An estimate: Google does not publish retention. |
+| **Likely High Retention** | A year or older, growing faster than its genre, with more ratings per download than two thirds of its genre or recent reviews full of long-time players. An estimate: Google does not publish retention. |
 
 The **Market** page compares genres and game styles: typical growth, new downloads, typical rating, share of unhappy
 games, and how much the five biggest winners take. A *possible opening* grows at least a quarter faster than the middle,
 is rated lower, and is not owned by five games.
+
+**What players feel**, below it, shows how often recent reviews mention ads, paywalls, bugs, boredom, unfairness, misleading
+ads or giving up, and what they praise: long-time play, relaxing, good for the mind, friends and family, looks, story,
+fairness. The daily job counts the newest 150 reviews of about 215 games a day, so every game gets its turn once a week.
+Only counts and averages are saved, never a text or a name. The counts come from English keywords: compare the rows
+instead of trusting a single number.
 
 All of this only uses growth that was measured in the past week, never demo figures. That is mostly the 1,500 chart games of
 the daily job, so it shows what works among successful games. Run `git pull` at least once a week to keep it fresh. The
@@ -128,6 +134,7 @@ one file per month in `data/history`.
 | Games that are always tracked | Edit `data/watchlist.json`. The id is the part after `id=` in a game's Google Play address. |
 | Country | Add the variable `PLAY_COUNTRY` (such as `in`) under **Settings → Secrets and variables → Actions → Variables**. The history starts over, because charts and ratings differ per country. |
 | Number of games | Add the variable `CATALOG_LIMIT` (1 to 3000) in the same place |
+| Reviews | Add the variable `REVIEWS_PER_DAY`: games whose newest reviews are counted each day, 0 for none |
 | Time of day | The `cron` line in `.github/workflows/daily-scrape.yml` |
 
 The job reads the top free, paid and grossing charts of all 17 genres, then one page per game, three at a time with
@@ -160,6 +167,8 @@ that country over. Only this computer can reach the app when it is started this 
 ## Google's rules
 
 - The collector only reads pages that Google's `robots.txt` allows: app pages and the sitemap.
+- Reviews and charts come from an address that Google asks automated tools to avoid. The daily job uses it sparingly: 51
+  charts and the reviews of about 215 games. Set `REVIEWS_PER_DAY` to 0 to leave the reviews out.
 - Searching the store, reviews, data safety and permissions use addresses that `robots.txt` asks bots to avoid. The
   app requests those only when you search or open a game, never in bulk. The daily job, `DATA_MODE=charts` and
   `npm run seed:refresh` also use top charts, which fall under the same rule.

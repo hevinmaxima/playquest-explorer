@@ -14,9 +14,9 @@ import type { GameDataAdapter } from './types';
 /** Measured growth where there are readings. Until then, the bundled games have simulated growth. */
 function withGrowth(detail: GameDetail, library: Library, known: Game | null): GameDetail {
   if (!known) return detail;
-  const { insights } = known;
-  if (known.growthSource === 'demo') return { ...joinGrowth(detail, known), installHistory: demoHistory(known, known.growthAsOf!) };
-  return { ...(known.growthSource === 'tracked' ? joinGrowth(detail, known) : detail), insights, installHistory: library.history(known.appId) };
+  const { insights, voice } = known;
+  if (known.growthSource === 'demo') return { ...joinGrowth(detail, known), voice, installHistory: demoHistory(known, known.growthAsOf!) };
+  return { ...(known.growthSource === 'tracked' ? joinGrowth(detail, known) : detail), insights, voice, installHistory: library.history(known.appId) };
 }
 
 /**

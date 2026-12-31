@@ -126,7 +126,7 @@ export function joinGrowth<T extends Growth>(page: T, known: Growth): T {
 }
 
 /** The facts on a store page, before anything is worked out from them. */
-export type GameFacts = Omit<Game, keyof Growth | 'monetizationTier' | 'gameplayDNA' | 'installHistory' | 'insights'>;
+export type GameFacts = Omit<Game, keyof Growth | 'monetizationTier' | 'gameplayDNA' | 'installHistory' | 'insights' | 'voice'>;
 
 export function completeGame(facts: GameFacts, realInstalls: number | null, asOf: string, description?: string): Game {
   return {

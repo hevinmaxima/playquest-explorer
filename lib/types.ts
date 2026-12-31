@@ -1,4 +1,5 @@
 import type { Insight } from './insights.ts';
+import type { Voice } from './voice.ts';
 
 /** Core data contract. Every adapter (mock, live, third-party) must produce these shapes. */
 
@@ -137,6 +138,8 @@ export interface Game extends Growth {
   gameplayDNA: string[];
   /** Up to 30 daily points, oldest first. Only sent along when a game is opened. */
   installHistory?: HistoryPoint[];
+  /** What its newest reviews add up to. Read by the daily job, about once a week. */
+  voice?: Voice | null;
   /** Conclusions with their reasons, see lib/insights.ts. Worked out when a game is shown. */
   insights?: Insight[];
 }

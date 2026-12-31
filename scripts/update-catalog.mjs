@@ -6,6 +6,7 @@
  *   PLAY_COUNTRY   store country, such as us or in (us)
  *   PLAY_LANG      language of the listings (en)
  *   CATALOG_LIMIT  number of games to track, 1 to 3000 (1500)
+ *   REVIEWS_PER_DAY  games whose newest reviews are counted, 0 for none (a seventh of the games)
  *   CATALOG_ROOT   folder that holds data/ and public/ (this project)
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -70,6 +71,7 @@ const { catalog, snapshots } = await runCatalogJob({
   locale: { lang: process.env.PLAY_LANG || 'en', country },
   watchlist: watchlist.ids,
   limit,
+  reviewsPerDay: process.env.REVIEWS_PER_DAY?.trim() ? Math.min(Math.max(Math.round(Number(process.env.REVIEWS_PER_DAY)) || 0, 0), 1000) : undefined,
   snapshots: history,
   previous: await read(files.catalog, JSON.parse),
   log: console.log,

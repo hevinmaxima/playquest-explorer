@@ -1,5 +1,6 @@
 import { formatCompact, formatInstalls } from './format.ts';
 import type { Game, Genre } from './types.ts';
+import { usable } from './voice.ts';
 
 /** Conclusions about a game that no single number shows. Each one always comes with its reasons. */
 export const INSIGHTS = {
@@ -31,6 +32,10 @@ export const LIMITS = {
   unhappy: { installs: 1_000_000, ratings: 1000 },
   rising: { days: 90, gain: 1000, acceleration: 2 },
   retention: { days: 365 },
+  /** Recent reviews this far below the rating. They are usually half a star stricter, and 1 in 10 games gets here. */
+  drop: 1.25,
+  /** Of 150 reviews, how many must mention long-term play or giving up, and how much more often than the other. */
+  voices: { mentions: 4, times: 2 },
 } as const;
 
 /** What is typical of a genre: the middle growth, and the ratings per 1,000 downloads of the top third. */
@@ -42,6 +47,9 @@ export interface InsightContext {
   asOf: string;
   benchmarks: Benchmarks;
 }
+
+/** 4.7 − 3.45 is a hair under 1.25 for a computer. */
+export const ROUNDING = 1e-9;
 
 const DAY = 86_400_000;
 const dayOf = (iso: string) => Math.floor(Date.parse(iso) / DAY);
@@ -104,9 +112,13 @@ export function reasonsFor(id: InsightId, g: Game, { asOf, benchmarks }: Insight
   switch (id) {
     case 'hype': {
       if (g.installsGained7d < LIMITS.weeklyGain || g.ratingCount < LIMITS.ratings) return null;
+      const recent = usable(g.voice);
       const signs = [
         ...(weak ? [`Only ${g.rating!.toFixed(1)} stars`] : []),
         ...((g.oneStarPct ?? 0) >= LIMITS.oneStarPct ? [`${Math.round(g.oneStarPct!)}% gave 1 star`] : []),
+        ...(recent && g.rating !== null && g.rating - recent.average >= LIMITS.drop - ROUNDING
+          ? [`Recent reviews average ${recent.average.toFixed(1)}, the rating says ${g.rating.toFixed(1)}`]
+          : []),
       ];
       return signs.length ? [`${gain} downloads a week`, ...signs] : null;
     }
@@ -128,10 +140,17 @@ export function reasonsFor(id: InsightId, g: Game, { asOf, benchmarks }: Insight
       const typical = benchmarks[g.genre];
       if (!typical || !g.realInstalls || age === null || age < LIMITS.retention.days || g.ratingCount < LIMITS.ratings) return null;
       const ratings = ratingsPerThousand(g.ratingCount, g.realInstalls);
-      if (g.growthRate7d <= typical.growth || ratings < typical.ratings) return null;
+      if (g.growthRate7d <= typical.growth) return null;
+      const { loyal = 0, quitting = 0 } = usable(g.voice)?.topics ?? {};
+      const { mentions, times } = LIMITS.voices;
+      const staying = loyal >= mentions && loyal >= times * quitting;
+      const leaving = quitting >= mentions && quitting > times * loyal;
+      const engaged = ratings >= typical.ratings;
+      if (!staying && (!engaged || leaving)) return null;
       return [
         `Still growing ${percent(g.growthRate7d)} a week, above the ${percent(typical.growth)} typical of its genre`,
-        `${ratings >= 10 ? Math.round(ratings) : Number(ratings.toFixed(1))} ratings per 1,000 downloads, in the top third of its genre`,
+        ...(engaged ? [`${ratings >= 10 ? Math.round(ratings) : Number(ratings.toFixed(1))} ratings per 1,000 downloads, in the top third of its genre`] : []),
+        ...(staying ? [`${loyal} of ${g.voice!.reviews} recent reviews mention playing for a long time, ${quitting} mention giving up`] : []),
       ];
     }
   }

@@ -306,7 +306,7 @@ const SUMMARY_KEYS = [
   'growthRate7d', 'ratingsGained7d', 'rankChange7d', 'daysSinceRelease', 'launchVelocity', 'isBreakout', 'acceleration', 'chartRank', 'oneStarPct',
 ] as const satisfies (keyof Game)[];
 // Fails to compile when a field of Game is missing above.
-type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number] | 'installHistory' | 'insights'>;
+type Missing = Exclude<keyof Game, (typeof SUMMARY_KEYS)[number] | 'installHistory' | 'insights' | 'voice'>;
 const nothingMissing: Missing extends never ? true : Missing = true;
 
 /** Drops the heavy detail fields, which are not kept in the library. */

@@ -91,6 +91,13 @@ describe('the daily file', () => {
   });
 });
 
+it('keeps what reviews said when a page is read again', () => {
+  const voice = { readOn: '2026-12-01', reviews: 150, average: 3, topics: { ads: 9 } };
+  library.mergeDaily({ lastUpdatedAt: iso(0), country: 'us', games: [{ ...read('com.a', 10, 0), voice }] }, []);
+  save('com.a', 20, 1);
+  expect(library.getGame('com.a')).toMatchObject({ realInstalls: 20, voice });
+});
+
 describe('watching new games', () => {
   const check = (installs: number[], days: number[], over: Partial<Game> = {}) => {
     const last = days.at(-1)!;
@@ -164,7 +171,7 @@ it('upgrades a library from before games were judged', () => {
   const old = new Library(file);
   old.savePages([{ appId: 'com.a', game: completeGame(game({ appId: 'com.a', tags: ['Roguelike'] }), 700, '2026-12-20'), links: [] }], at(0));
   old.setMeta('daily', '2026-12-30');
-  for (const column of ['oneStarPct', 'exactInstalls', 'acceleration', 'chartRank', 'dna']) old.db.exec(`ALTER TABLE games DROP COLUMN ${column}`);
+  for (const column of ['oneStarPct', 'exactInstalls', 'acceleration', 'chartRank', 'dna', 'recentRating', 'loyal', 'quitting']) old.db.exec(`ALTER TABLE games DROP COLUMN ${column}`);
   old.close();
 
   const upgraded = new Library(file);

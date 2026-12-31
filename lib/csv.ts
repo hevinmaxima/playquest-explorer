@@ -34,6 +34,7 @@ const COLUMNS: [string, (g: Game) => string | number | null][] = [
   ['Growth in 7 days (%)', (g) => (g.growthSource === 'none' ? null : g.growthRate7d)],
   ['Chart places climbed in 7 days', (g) => g.rankChange7d],
   ['1-star ratings (%)', (g) => g.oneStarPct],
+  ['Average of recent reviews', (g) => g.voice?.average ?? null],
   ['Conclusions', (g) => (g.insights ?? []).map((i) => `${INSIGHTS[i.id]}: ${i.reasons.join('; ')}`).join(' | ')],
   ['Growth data', (g) => GROWTH_SOURCE[g.growthSource]],
   ['Gameplay', (g) => g.gameplayDNA.join(', ')],

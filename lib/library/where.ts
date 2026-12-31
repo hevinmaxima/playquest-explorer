@@ -2,7 +2,7 @@ import {
   DAY, GAINS, minimumOf, RATING_TIERS, RELEASED, SIZE_TIERS, SURGES, tokenize, UPDATED, type Filters, type SortId,
 } from '../filters.ts';
 import { VIRAL_VELOCITY } from '../growth.ts';
-import { INSIGHT_IDS, LIMITS, type Benchmarks, type InsightId } from '../insights.ts';
+import { INSIGHT_IDS, LIMITS, ROUNDING, type Benchmarks, type InsightId } from '../insights.ts';
 import { MONETIZATION_TIERS } from '../types.ts';
 
 export interface Sql {
@@ -23,15 +23,19 @@ function insight(id: InsightId, asOf: string, benchmarks: Benchmarks): string {
   const gain = `installsGained7d >= ${LIMITS.weeklyGain}`;
   const weak = `rating <= ${LIMITS.weakRating}`;
   const rules: Record<InsightId, () => string> = {
-    hype: () => `${gain} AND ratingCount >= ${LIMITS.ratings} AND (${weak} OR oneStarPct >= ${LIMITS.oneStarPct})`,
+    hype: () => `${gain} AND ratingCount >= ${LIMITS.ratings} AND (${weak} OR oneStarPct >= ${LIMITS.oneStarPct} OR rating - recentRating >= ${LIMITS.drop - ROUNDING})`,
     unhappy: () => `${weak} AND installs >= ${LIMITS.unhappy.installs} AND ratingCount >= ${LIMITS.unhappy.ratings} AND ${gain}`,
     rising: () =>
       `released >= ${Math.ceil(dayBefore(asOf, LIMITS.rising.days))} AND chartRank IS NULL
        AND installsGained7d >= ${LIMITS.rising.gain} AND acceleration >= ${LIMITS.rising.acceleration}`,
     retention: () => {
+      const { mentions, times } = LIMITS.voices;
+      const [loyal, quitting] = ['coalesce(loyal, 0)', 'coalesce(quitting, 0)'];
+      const staying = `(${loyal} >= ${mentions} AND ${loyal} >= ${times} * ${quitting})`;
+      const leaving = `(${quitting} >= ${mentions} AND ${quitting} > ${times} * ${loyal})`;
       const genres = Object.entries(benchmarks).map(
         ([genre, { growth, ratings }]) =>
-          `(genre = '${genre}' AND growthRate7d > ${growth} AND ratingCount * 1000.0 / exactInstalls >= ${ratings})`,
+          `(genre = '${genre}' AND growthRate7d > ${growth} AND (${staying} OR (ratingCount * 1000.0 / exactInstalls >= ${ratings} AND NOT ${leaving})))`,
       );
       return `released <= ${Math.floor(dayBefore(asOf, LIMITS.retention.days))} AND ratingCount >= ${LIMITS.ratings}
         AND exactInstalls > 0 AND (${genres.join(' OR ') || '0'})`;

@@ -170,6 +170,8 @@ export class Collector {
       }
       const appId = await this.next(signal);
       if (!appId) {
+        // Only a break: the daily limit was reached, or the list could not be read. The loop above waits.
+        if (!signal.aborted && (this.isPaused() || this.options.budget?.exhausted())) continue;
         // Other workers may still turn up new links.
         if (this.inFlight.size > 0 && !signal.aborted) {
           await this.options.sleep(50, signal);
@@ -224,7 +226,7 @@ export class Collector {
       const best = candidates[0]?.priority ?? 0;
       if (this.wantsList() && best < PRIORITY.asked && (candidates.length === 0 || this.isStarted())) {
         await this.readList();
-        if (this.retryAt || this.options.budget?.exhausted()) return null;
+        if (this.isPaused() || this.options.budget?.exhausted()) return null;
         continue;
       }
       if (!this.sampled) {
@@ -237,7 +239,7 @@ export class Collector {
       }
       if (best < GOOD_CANDIDATE && this.filesLeft() > 0) {
         await (this.refilling ??= this.readSitemap().finally(() => (this.refilling = null)));
-        if (this.retryAt) return null;
+        if (this.isPaused()) return null;
         continue;
       }
       if (candidates.length === 0) return null;
@@ -263,6 +265,8 @@ export class Collector {
     const { completed, pass } = listNote(this.library);
     return completed > 0 || pass !== null || this.library.size() - this.library.listedGames() >= this.options.listAfter;
   };
+  /** A break that is over does not count, even when nothing was read since. */
+  private isPaused = () => (this.retryAt ?? 0) > this.options.now();
   private wantsList = () => this.files.length > 0 && this.list.due();
 
   /** One step of the weekly pass. All workers wait for the same one. */

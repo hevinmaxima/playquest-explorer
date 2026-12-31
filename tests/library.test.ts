@@ -37,6 +37,7 @@ function randomGames(count: number): Game[] {
       genre: r.pick(GENRES).id,
       tags: r.some(['Offline', 'Roguelike', 'Farming', 'Tycoon'], 0.3),
       oneStarPct: r.pick([null, 3, 19.9, 20, 60]), acceleration: r.pick([null, 0.5, 1.9, 2, 7]), chartRank: r.pick([null, null, 12]),
+      voice: r.pick([null, null, { readOn: '2026-12-24', reviews: r.pick([49, 150]), average: r.pick([1.5, 3, 4.5]), topics: { loyal: r.pick([0, 3, 4, 9]), quitting: r.pick([0, 2, 5]) } }]),
       realInstalls: r.pick([1000, 200_000, 5_000_000]),
       rating: r.chance(0.1) ? null : Math.round((1 + r.next() * 4) * 10) / 10,
       ratingCount: r.pick([0, 5, 999, 1000, 9999, 10_000, 100_000, 1_000_000, 7_654_321]),

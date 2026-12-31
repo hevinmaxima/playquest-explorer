@@ -26,6 +26,8 @@ jobs:
       # Change the country under Settings > Secrets and variables > Actions > Variables.
       PLAY_COUNTRY: ${{ inputs.country || vars.PLAY_COUNTRY || 'us' }}
       CATALOG_LIMIT: ${{ vars.CATALOG_LIMIT || '1500' }}
+      # Set this to 0 to leave reviews out.
+      REVIEWS_PER_DAY: ${{ vars.REVIEWS_PER_DAY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

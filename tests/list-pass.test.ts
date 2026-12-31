@@ -77,7 +77,7 @@ it('starts over when its edition is gone, and still knows the ids it saw', async
 
 /* ---------- Inside the collector ---------- */
 
-function run(library: Library, { page, ...over }: Partial<CollectorOptions> & Partial<Pick<PageSource, 'page'>> = {}) {
+function run(library: Library, { page, sitemapFile, ...over }: Partial<CollectorOptions> & Partial<Pick<PageSource, 'page' | 'sitemapFile'>> = {}) {
   const order: string[] = [];
   const phases: CollectorStatus['phase'][] = [];
   const clock = { now: NOON };
@@ -93,7 +93,7 @@ function run(library: Library, { page, ...over }: Partial<CollectorOptions> & Pa
     sitemapFile: async (url) => {
       order.push('list');
       bytes += 10;
-      return list.sitemapFile(url);
+      return (sitemapFile ?? list.sitemapFile)(url);
     },
     isBusy: () => false,
   };
@@ -164,4 +164,47 @@ it('does not keep asking for a page that fails', async () => {
   await done;
   expect(tries).toBe(1);
   expect(library.dueWatched(NOON + DAY, 9)).toEqual(['com.broken']);
+});
+
+it('rests when the limit is reached in the middle of the list, and finishes it after midnight', async () => {
+  const library = new Library(':memory:');
+  // Each file is 10 bytes, so the first 40 of 50 already go beyond the limit.
+  const { phases, clock, done } = run(library, { budget: new Budget(library, 300, () => clock.now) });
+  await done;
+  expect(phases.indexOf('resting')).toBeGreaterThan(phases.indexOf('listing'));
+  expect(phases.filter((p) => p === 'done')).toHaveLength(1);
+  expect(listNote(library).completed).toBe(1);
+  expect(library.size()).toBe(150);
+});
+
+it('tries again when the list cannot be read for a while', async () => {
+  const library = new Library(':memory:');
+  let failures = 3;
+  const list = google();
+  const { done, phases } = run(library, {
+    sitemapFile: async (url) => {
+      if (failures-- > 0) throw new Error('offline');
+      return list.sitemapFile(url);
+    },
+  });
+  await done;
+  expect(phases).toContain('waiting');
+  expect(listNote(library).completed).toBe(1);
+});
+
+it('ends when everything was read, also after trouble with the very last page', async () => {
+  const library = new Library(':memory:');
+  library.setMeta('sample', { files: 1, of: 50 });
+  const tries = new Map<string, number>();
+  const { done, phases } = run(library, {
+    parallel: 1,
+    page: async (appId) => {
+      tries.set(appId, (tries.get(appId) ?? 0) + 1);
+      if (tries.get(appId) === 1) throw Object.assign(new Error('strange'), { status: 500 });
+      return { game: null, links: [] };
+    },
+  });
+  await done;
+  expect(phases.at(-1)).toBe('done');
+  expect(library.queueLength()).toBe(0);
 });

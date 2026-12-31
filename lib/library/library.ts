@@ -21,6 +21,7 @@ import { monetizationTierOf } from '../monetization.ts';
 import { PAGE_SIZE, type QueryResult } from '../query.ts';
 import { firstDay, marketOf, RADAR_ROWS, SAMPLE_WINDOW, type Radar, type RadarQuery } from '../radar.ts';
 import type { CatalogFile, Snapshots } from '../snapshots.ts';
+import { usable } from '../voice.ts';
 import { GENRES, MONETIZATION_TIERS, type Game, type Genre, type HistoryPoint } from '../types.ts';
 import type { ExplorerState } from '../url-state.ts';
 import { DAILY_PLACES, nextCheck, WATCH_DAYS } from './watch.ts';
@@ -62,7 +63,8 @@ CREATE TABLE IF NOT EXISTS games (
   listed INT NOT NULL DEFAULT 0,
   installsGained7d REAL NOT NULL DEFAULT 0, growthRate7d REAL NOT NULL DEFAULT 0, rankChange7d INT, launchVelocity REAL,
   tier INT NOT NULL DEFAULT 0, measuredOn INT,
-  oneStarPct REAL, exactInstalls INT, acceleration REAL, chartRank INT, dna TEXT
+  oneStarPct REAL, exactInstalls INT, acceleration REAL, chartRank INT, dna TEXT,
+  recentRating REAL, loyal INT, quitting INT
 );
 -- Kept apart so that filtering never has to read past the bulky part.
 CREATE TABLE IF NOT EXISTS cards (appId TEXT PRIMARY KEY, json TEXT) WITHOUT ROWID;
@@ -96,6 +98,7 @@ const COLUMNS = [
   'popularity', 'sampled', 'checkedAt', 'title', 'developerText', 'text', 'listed', 'installsGained7d', 'growthRate7d',
   'rankChange7d', 'launchVelocity', 'tier', 'measuredOn',
   'oneStarPct', 'exactInstalls', 'acceleration', 'chartRank', 'dna',
+  'recentRating', 'loyal', 'quitting',
 ];
 const PUT_GAME = `INSERT INTO games (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})
   ON CONFLICT (appId) DO UPDATE SET ${COLUMNS.slice(1)
@@ -131,6 +134,7 @@ export class Library {
     if (!columns.some((c) => c.name === 'tier')) this.addGrowthColumns();
     if (!columns.some((c) => c.name === 'measuredOn')) this.addReadings();
     if (!columns.some((c) => c.name === 'dna')) this.addInsightColumns();
+    if (!columns.some((c) => c.name === 'quitting')) this.addVoiceColumns();
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS games_measured ON games (measuredOn) WHERE measuredOn IS NOT NULL;
       CREATE INDEX IF NOT EXISTS games_released ON games (released DESC) WHERE released IS NOT NULL;
@@ -201,6 +205,15 @@ export class Library {
     });
   }
 
+  /** For libraries made before reviews were counted. The daily file brings the numbers. */
+  private addVoiceColumns() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'quitting'").get()) return;
+      for (const column of ['recentRating REAL', 'loyal INT', 'quitting INT']) this.db.exec(`ALTER TABLE games ADD COLUMN ${column}`);
+      this.db.exec("DELETE FROM meta WHERE key = 'daily'");
+    });
+  }
+
   close() {
     this.statements.clear();
     this.db.close();
@@ -255,6 +268,7 @@ export class Library {
   /* ---------- Writing ---------- */
 
   private putGame(g: Game, checkedAt: number, sampled: boolean) {
+    const voice = usable(g.voice);
     this.run(
       PUT_GAME,
       g.appId, g.genre, g.developer, g.rating, g.ratingCount, g.installs, g.price, bit(g.originalPrice !== null),
@@ -264,6 +278,7 @@ export class Library {
       bit(!!g.listedOn), g.installsGained7d, g.growthRate7d, g.rankChange7d, g.launchVelocity, tierNumber(g),
       g.growthSource === 'tracked' ? day(g.growthAsOf) : null,
       g.oneStarPct, g.demoInstalls ? null : g.realInstalls, g.acceleration, g.chartRank, dnaText(g),
+      voice?.average ?? null, voice?.topics.loyal ?? null, voice?.topics.quitting ?? null,
     );
     this.run('INSERT OR REPLACE INTO cards VALUES (?, ?)', g.appId, JSON.stringify(g));
   }
@@ -278,8 +293,15 @@ export class Library {
   private putPage(g: Game, now: number, sampled: boolean) {
     const real = g.growthSource === 'none' && !g.listedOn && !g.demoInstalls && g.realInstalls !== null;
     if (real) this.record(g.appId, dayOf(now), [g.realInstalls!, g.ratingCount, g.rating, NOT_LOOKED]);
-    this.putGame(this.withGrowth(g, now), now, sampled);
+    // A store page says nothing about reviews, so what is known stays.
+    const voice = g.voice ?? this.voiceOf(g.appId);
+    this.putGame(this.withGrowth(voice ? { ...g, voice } : g, now), now, sampled);
     if (real) this.watch(g, now);
+  }
+
+  private voiceOf(appId: string) {
+    const row = this.one<{ voice: string | null }>("SELECT json -> 'voice' voice FROM cards WHERE appId = ?", appId);
+    return row?.voice ? (JSON.parse(row.voice) as Game['voice']) : null;
   }
 
   /** Counters only go up, and a chart rank is never lost to a reading that did not look at the charts. */
@@ -356,7 +378,7 @@ export class Library {
       for (const game of file.games) {
         const known = this.one<{ checkedAt: number; listed: number }>('SELECT checkedAt, listed FROM games WHERE appId = ?', game.appId);
         const newer = known && !known.listed && known.checkedAt > readAt ? this.getGame(game.appId) : null;
-        const facts = newer ?? game;
+        const facts = newer ? { ...newer, voice: game.voice ?? newer.voice } : game;
         const checkedAt = newer ? known!.checkedAt : readAt;
         this.putGame(this.withGrowth(facts, checkedAt), checkedAt, false);
         this.watch(facts, checkedAt);
